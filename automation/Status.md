@@ -5,50 +5,50 @@
 
 status | exact source location | brief mathematical step | timestamp
 --- | --- | --- | ---
-not started | Thm 1.1 (`thm_d2`) | SMP for all p>0 ⇔ affinely independent; violation on (2m,2m+2) otherwise; card ≥ d+2 | 2026-10-03T14:40:00-04:00
-not started | Thm 1.2 (`thm_infinite`) | infinite Γ: violation on (2m,2m+2) for infinitely many m | 2026-10-03T14:40:00-04:00
-not started | Thm 1.3 (`thm_moment_curve`) | moment curve: violation for every p ∉ 2ℕ | 2026-10-03T14:40:00-04:00
+complete | Thm 1.1 (`thm_d2`) | SMP for all p>0 ⇔ affinely independent; violation on (2m,2m+2) otherwise; card ≥ d+2 | 2026-10-03T16:48:21-04:00
+complete | Thm 1.2 (`thm_infinite`) | infinite Γ: violation on (2m,2m+2) for infinitely many m | 2026-10-03T16:48:21-04:00
+complete | Thm 1.3 (`thm_moment_curve`) | moment curve: violation for every p ∉ 2ℕ | 2026-10-03T16:48:21-04:00
 
 ## Main proof ledger
 
 status | exact source location | brief mathematical step | timestamp
 --- | --- | --- | ---
-not started | §1.1, (1.2) | definitions: e(θ), L^p([0,1]^d) norm, strict majorant property | 2026-10-03T14:40:00-04:00
-not started | §1.3 | generalized binomial coefficient and its signs; multinomial coefficient, b^β, ñ | 2026-10-03T14:40:00-04:00
-not started | §2.1 | affine independence ⇔ linear independence of ñ (Mathlib `AffineIndependent ℤ`) | 2026-10-03T14:40:00-04:00
-not started | §2.1, (2.1) | d+1 points: affinely independent ⇔ det(ñ_0,…,ñ_d) = det(n_1−n_0,…) ≠ 0 | 2026-10-03T14:40:00-04:00
-not started | §2.1, affine dimension | affine dimension = |S|−1 for maximal affinely independent S; Γ aff. indep. ⇔ card = dim+1 | 2026-10-03T14:40:00-04:00
-not started | Prop 2.1 (`prop_affine_inv`) | Γ = n_* + AΓ', A ∈ ℤ^{d×d'} rank d', Γ' of affine dim d', same cardinality | 2026-10-03T14:40:00-04:00
-not started | §2.2 | definition of affinely abundant | 2026-10-03T14:40:00-04:00
-not started | Prop 2.2 (`prop_affine_abundant`) | affinely abundant ⇔ infinite and affine dimension d (Cramer's rule) | 2026-10-03T14:40:00-04:00
-not started | Lemma 3.4 (`lemma_change_var`), (3.2) | ∫_{[0,1]^d} F(Bx) = ∫ F for integer B, det B ≠ 0, F 1-periodic | 2026-10-03T14:40:00-04:00
-not started | Lemma 3.3 (`lem_affine_invar`), (3.1) | ‖∑_Γ b_n e(n·x)‖_{L^p([0,1]^d)} = ‖∑_{Γ'} c_{n'} e(n'·x')‖_{L^p([0,1]^{d'})} | 2026-10-03T14:40:00-04:00
-not started | §4, first paragraph | translation of frequencies by n_• preserves L^p norms (WLOG n_• = 0) | 2026-10-03T14:40:00-04:00
-not started | §4, (4.2) | Taylor expansion of ‖1+∑ b_i e(n_i·x)‖_p^p for ∑|b_i| < 1 | 2026-10-03T14:40:00-04:00
-not started | §4, (4.3) | I(β−γ) = 1 iff ∑(β_i−γ_i)n_i = 0, else 0 | 2026-10-03T14:40:00-04:00
-not started | §4, (4.4) | v from the determinant functional; v in the null space of (n_0,…,n_d) | 2026-10-03T14:40:00-04:00
-not started | §4, (4.5) | (1,…,1)·v = det(ñ_0,…,ñ_d) | 2026-10-03T14:40:00-04:00
-not started | §4, (4.6) | det ≠ 0 ⇒ rank d, null space spanned by v | 2026-10-03T14:40:00-04:00
-not started | §4, (4.7) | c = v/gcd(v); for integer u: ∑u_i n_i = 0 ⇔ u ∈ ℤc | 2026-10-03T14:40:00-04:00
-not started | §4, diagonal terms | β = γ contribution is the same for a and |a| | 2026-10-03T14:40:00-04:00
-not started | §4, lowest-order terms, (4.8) | off-diagonal terms divisible by b^{|c|}; lowest order only (c_+,c_-), (c_-,c_+) | 2026-10-03T14:40:00-04:00
-not started | Prop 4.1 (`prop_summary`), (4.9) | main identity with remainder O(‖a‖·|a^{c_-+c_+}|) | 2026-10-03T14:40:00-04:00
-not started | §4, (4.10) | choice of a: |a^{c_-+c_+}| − a^{c_-+c_+} = 2|a^{c_-+c_+}| > 0 (odd c_i exists) | 2026-10-03T14:40:00-04:00
-not started | §4, (4.11), (4.12), criteria (i),(ii) | sign of −binom(p/2,|c_-|)·binom(p/2,|c_+|) | 2026-10-03T14:40:00-04:00
-not started | §5, l. 495–514 | choice of n_•, n_0..n_d; ∑c_i ≠ 0 ⇒ |c_+| ≠ |c_-| | 2026-10-03T14:40:00-04:00
-not started | §5, (5.1) | max(|c_-|,|c_+|) ≥ 2 | 2026-10-03T14:40:00-04:00
-not started | §5, (5.2) | p ∈ (2m_+−4, 2m_+−2) ⇒ (4.11) | 2026-10-03T14:40:00-04:00
-not started | §5, l. 543–547 | one small a for all p ∈ (2m_+−4, 2m_+−2) (uniform remainder bound) | 2026-10-03T14:40:00-04:00
-not started | Thm 3.1 (`thm_affine_indep`) | full affine dimension case | 2026-10-03T14:40:00-04:00
-not started | §6, l. 564–590 | choice of n_•; v_0 fixed and nonzero; D bounded; |c_+| ≠ |c_-| | 2026-10-03T14:40:00-04:00
-not started | §6, l. 591–597 | m_+^{(n_0)} unbounded over n_0 ∈ Γ | 2026-10-03T14:40:00-04:00
-not started | §6, (6.2) | p-interval and uniform choice of a for each n_0 | 2026-10-03T14:40:00-04:00
-not started | Thm 3.2 (`thm_affine_abun`) | affinely abundant case | 2026-10-03T14:40:00-04:00
-not started | §7.2, lemma (l. 787) | r ↦ ∫_0^1 |1+r e(t)|^p dt nondecreasing; ∫|a+be|^p ≤ ∫|a+Be|^p | 2026-10-03T14:40:00-04:00
-not started | Prop 7.2 (`prop_characterize`) | affinely independent ⇒ SMP for all p > 0 | 2026-10-03T14:40:00-04:00
-not started | Thm 1.1 proof (l. 276–281) | reduction via Prop 2.1, Lemma 3.3, Thm 3.1; converse via Prop 7.2 | 2026-10-03T14:40:00-04:00
-not started | Thm 1.2 proof (l. 283–289) | reduction via Prop 2.1, Prop 2.2, Lemma 3.3, Thm 3.2 | 2026-10-03T14:40:00-04:00
-not started | Lemma 6.1, (6.4), (6.6) | v_0+…+v_d = d!(d−1)!⋯1! (Vandermonde) | 2026-10-03T14:40:00-04:00
-not started | Lemma 6.1, (6.5) | explicit v_i, c_i; divisibility | 2026-10-03T14:40:00-04:00
-not started | Lemma 6.1 (`201212claim3_1`), (6.3) | ∑c_i = 1, |c| odd, |c_i| ≥ k^d/(d!)^2 | 2026-10-03T14:40:00-04:00
-not started | Thm 1.3 proof (l. 641–644) | criterion (ii) for large k; choice of a | 2026-10-03T14:40:00-04:00
+complete | §1.1, (1.2) | definitions: e(θ), L^p([0,1]^d) norm, strict majorant property | 2026-10-03T16:12:16-04:00
+complete | §1.3 | generalized binomial coefficient and its signs; multinomial coefficient, b^β, ñ | 2026-10-03T16:12:16-04:00
+complete | §4, (4.2) | Taylor expansion of ‖1+∑ b_i e(n_i·x)‖_p^p for ∑ abs(b_i) < 1 | 2026-10-03T16:12:16-04:00
+complete | §4, (4.3) | I(β−γ) = 1 iff ∑(β_i−γ_i)n_i = 0, else 0 | 2026-10-03T16:12:16-04:00
+complete | §4, (4.4) | v from the determinant functional; v in the null space of (n_0,…,n_d) | 2026-10-03T16:12:16-04:00
+complete | §4, (4.5) | (1,…,1)·v = det(ñ_0,…,ñ_d) | 2026-10-03T16:12:16-04:00
+complete | §4, (4.6) | det ≠ 0 ⇒ rank d, null space spanned by v | 2026-10-03T16:12:16-04:00
+complete | §4, (4.7) | c = v/gcd(v); for integer u: ∑u_i n_i = 0 ⇔ u ∈ ℤc | 2026-10-03T16:12:16-04:00
+complete | §4, diagonal terms | β = γ contribution is the same for a and abs(a) | 2026-10-03T16:12:16-04:00
+complete | §4, lowest-order terms, (4.8) | off-diagonal terms divisible by b^(c_+ + c_-); lowest order only (c_+,c_-), (c_-,c_+) | 2026-10-03T16:12:16-04:00
+complete | Prop 4.1 (`prop_summary`), (4.9) | main identity with remainder O(‖a‖·abs(a^(c_-+c_+))), uniform in p ≤ 2S | 2026-10-03T16:12:16-04:00
+complete | §4, (4.10) | choice of a with a^(c_-+c_+) < 0 (an odd c_i exists) | 2026-10-03T16:12:16-04:00
+complete | §4, (4.11), (4.12), criteria (i),(ii) | sign of −binom(p/2,abs c_-)·binom(p/2,abs c_+) | 2026-10-03T16:12:16-04:00
+complete | §2.1 | affine independence ⇔ linear independence of ñ (Mathlib `AffineIndependent ℤ`) | 2026-10-03T16:26:59-04:00
+complete | §2.1, (2.1) | d+1 points: affinely independent ⇔ det(ñ_0,…,ñ_d) = det(n_1−n_0,…) ≠ 0 | 2026-10-03T16:26:59-04:00
+complete | §2.1, affine dimension | affine dimension = card S − 1 for maximal affinely independent S; Γ aff. indep. ⇔ card = dim+1 | 2026-10-03T16:26:59-04:00
+complete | Prop 2.1 (`prop_affine_inv`) | Γ = n_* + AΓ', A ∈ ℤ^{d×d'} rank d', Γ' of affine dim d', same cardinality | 2026-10-03T16:26:59-04:00
+complete | §2.2 | definition of affinely abundant | 2026-10-03T16:26:59-04:00
+complete | Prop 2.2 (`prop_affine_abundant`) | affinely abundant ⇔ infinite and affine dimension d (Cramer's rule) | 2026-10-03T16:26:59-04:00
+complete | Lemma 3.4 (`lemma_change_var`), (3.2) | ∫_{[0,1]^d} F(Bx) = ∫ F for integer B, det B ≠ 0, F 1-periodic | 2026-10-03T16:26:59-04:00
+complete | Lemma 3.3 (`lem_affine_invar`), (3.1) | ‖∑_Γ b_n e(n·x)‖_{L^p([0,1]^d)} = ‖∑_{Γ'} c_{n'} e(n'·x')‖_{L^p([0,1]^{d'})} | 2026-10-03T16:26:59-04:00
+complete | §4, first paragraph | translation of frequencies by n_• preserves L^p norms (WLOG n_• = 0) | 2026-10-03T16:48:21-04:00
+complete | §5, l. 495–514 | choice of n_•, n_0..n_d; ∑c_i ≠ 0 ⇒ abs c_+ ≠ abs c_- | 2026-10-03T16:48:21-04:00
+complete | §5, (5.1) | max(abs c_-, abs c_+) ≥ 2 | 2026-10-03T16:48:21-04:00
+complete | §5, (5.2) | p ∈ (2m_+−4, 2m_+−2) ⇒ (4.11) | 2026-10-03T16:48:21-04:00
+complete | §5, l. 543–547 | one small a for all p ∈ (2m_+−4, 2m_+−2) (uniform remainder bound) | 2026-10-03T16:48:21-04:00
+complete | Thm 3.1 (`thm_affine_indep`) | full affine dimension case | 2026-10-03T16:48:21-04:00
+complete | §6, l. 564–590 | choice of n_•; v_0 fixed and nonzero; D bounded; abs c_+ ≠ abs c_- | 2026-10-03T16:48:21-04:00
+complete | §6, l. 591–597 | m_+^{(n_0)} unbounded over n_0 ∈ Γ | 2026-10-03T16:48:21-04:00
+complete | §6, (6.2) | p-interval and uniform choice of a for each n_0 | 2026-10-03T16:48:21-04:00
+complete | Thm 3.2 (`thm_affine_abun`) | affinely abundant case | 2026-10-03T16:48:21-04:00
+complete | §7.2, lemma (l. 787) | r ↦ ∫_0^1 abs(1+r e(t))^p dt nondecreasing; same for a + b e(t) | 2026-10-03T16:48:21-04:00
+complete | Prop 7.2 (`prop_characterize`) | affinely independent ⇒ SMP for all p > 0 | 2026-10-03T16:48:21-04:00
+complete | Thm 1.1 proof (l. 276–281) | reduction via Prop 2.1, Lemma 3.3, Thm 3.1; converse via Prop 7.2 | 2026-10-03T16:48:21-04:00
+complete | Thm 1.2 proof (l. 283–289) | reduction via Prop 2.1, Prop 2.2, Lemma 3.3, Thm 3.2 | 2026-10-03T16:48:21-04:00
+complete | Lemma 6.1, (6.4), (6.6) | v_0+…+v_d = d!(d−1)!⋯1! (Vandermonde) | 2026-10-03T16:48:21-04:00
+complete | Lemma 6.1, (6.5) | explicit v_i, c_i; divisibility | 2026-10-03T16:48:21-04:00
+complete | Lemma 6.1 (`201212claim3_1`), (6.3) | ∑c_i = 1, abs c odd, abs c_i ≥ k^d/(d!)^2 | 2026-10-03T16:48:21-04:00
+complete | Thm 1.3 proof (l. 641–644) | criterion (ii) for large k; choice of a | 2026-10-03T16:48:21-04:00

@@ -33,7 +33,11 @@
 
 - P2 (2026-10-03T14:56:52-04:00, raw entry P2): commit and push the current work (one-time authorization for this commit and push), then continue the formalization.
 
+- P3 (2026-10-03T16:53:58-04:00, raw entry P3): commit and push the current work (one-time authorization).
+
 ## Current state / next step
 
-- Setup done: Mathlib v4.34.1 cache installed. Main file started (definitions, `e`, cube orthogonality, `eLpNorm` ↔ integral; last lemma still being fixed).
-- Next item: first `not started` row of `automation/Status.md`.
+- 2026-10-03T16:48:21-04:00: all scoped items formalized in `StrictMajorant/Auto/StrictMajorant.lean` (about 3000 lines), with no `sorry`. Every row in `automation/Status.md` is complete.
+- Verification (2026-10-03): the whole file elaborates with 0 errors and 0 warnings (REPL, Lean v4.34.1, Mathlib v4.34.1). `#print axioms` for `thm_1_1`, `thm_1_2`, `thm_1_3`, `prop_2_1`, `prop_2_2`, `lemma_3_3`, `lemma_3_4`, `thm_3_1`, `thm_3_2`, `prop_4_1`, `lemma_6_1`, `prop_7_2`, `lemma_7_3` gives `[propext, Classical.choice, Quot.sound]`. `lake env lean StrictMajorant/Auto/StrictMajorant.lean` passed (exit 0, no messages, 42 s). `lake build` reports "Nothing to build" (no configured targets; Auto is kept out of the lakefile).
+- Tip: a standalone `lake env lean` run takes over 10 minutes on this machine. For iteration, use a persistent Lean REPL (leanprover-community/repl, tag v4.34.0, built with the v4.34.1 toolchain) outside the repo.
+- Next step: none within the agreed scope. Optional extensions: Lemma 7.1 (p ∈ 2ℕ) and §7.3.

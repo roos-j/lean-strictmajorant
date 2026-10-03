@@ -18,6 +18,13 @@ Main results:
 * `Auto.thm_1_2`: Theorem 1.2 (`thm_infinite`).
 * `Auto.thm_1_3`: Theorem 1.3 (`thm_moment_curve`).
 
+Intermediate source results: Prop 2.1 `prop_2_1`, Prop 2.2 `prop_2_2`, Lemma 3.3 `lemma_3_3`,
+Lemma 3.4 `lemma_3_4`, Theorem 3.1 `thm_3_1`, Theorem 3.2 `thm_3_2`, (4.2) `hasSum_J`,
+(4.7) `mulVec_eq_zero_iff`, Prop 4.1 `prop_4_1` (uniform form `abs_diff_sub_main_le`),
+(5.1) `two_le_max`, Lemma 6.1 `lemma_6_1`, Prop 7.2 `prop_7_2`, lemma of §7.2 `lemma_7_3`,
+§2.1 claims `affineIndependent_iff_linearIndependent_tilde`, `affineIndependent_iff_det_ne_zero`,
+`det_tildeMat_eq`, `affineIndependent_iff_encard`, `encard_of_maximal`.
+
 Conventions. `e θ = exp(2πiθ)`, `dot n x = n · x` for `n ∈ ℤ^d`, `x ∈ ℝ^d`, and `cube d` is
 Lebesgue measure restricted to `[0,1]^d`. The `L^p([0,1]^d)` norm is
 `eLpNorm f (ENNReal.ofReal p) (cube d)`. Sums over a possibly infinite frequency set are
@@ -66,7 +73,6 @@ lemma e_zero : e 0 = 1 := by simp [e]
 lemma e_neg (a : ℝ) : e (-a) = conj (e a) := by
   simp only [e, ← Complex.exp_conj, map_mul, conj_ofReal, conj_I, ofReal_neg]
   congr 1
-  push_cast
   ring_nf
   simp [map_ofNat]
 
@@ -164,10 +170,10 @@ lemma integral_e_dot (d : ℕ) (n : Fin d → ℤ) :
   simp_rw [integral_e_intCast_mul]
   by_cases hn : n = 0
   · subst hn; simp
-  · rw [if_neg hn]
+  · simp only [hn, ite_false]
     obtain ⟨j, hj⟩ : ∃ j, n j ≠ 0 := by
-      by_contra h; push_neg at h; exact hn (funext h)
-    exact Finset.prod_eq_zero (Finset.mem_univ j) (if_neg hj)
+      by_contra h; push Not at h; exact hn (funext h)
+    exact Finset.prod_eq_zero (Finset.mem_univ j) (by simp [hj])
 
 /-! ### `L^p` norms and integrals -/
 
@@ -190,11 +196,3440 @@ lemma eLpNorm_cube_eq {d : ℕ} {p : ℝ} (hp : 0 < p) {f : (Fin d → ℝ) → 
     rw [HasFiniteIntegral] at this
     refine ne_of_lt (lt_of_le_of_lt (le_of_eq ?_) this)
     refine lintegral_congr fun x => ?_
-    rw [← ofReal_norm_eq_enorm, Real.norm_of_nonneg (by positivity)]
-  rw [ENNReal.ofReal_rpow_of_nonneg ENNReal.toReal_nonneg (by positivity),
+    rw [← ofReal_norm, Real.norm_of_nonneg (by positivity)]
+  rw [← ENNReal.ofReal_rpow_of_nonneg ENNReal.toReal_nonneg (by positivity),
     ENNReal.ofReal_toReal hL]
   congr 1
   refine lintegral_congr fun x => ?_
-  rw [← ofReal_norm_eq_enorm, ENNReal.ofReal_rpow_of_nonneg (norm_nonneg _) hp.le]
+  rw [← ofReal_norm, ENNReal.ofReal_rpow_of_nonneg (norm_nonneg _) hp.le]
+
+end Auto
+
+namespace Auto
+
+/-! ## §1.3 Generalized binomial coefficients -/
+
+/-- The generalized binomial coefficient `binom(s, j) = s(s-1)⋯(s-j+1)/j!` (§1.3, used with
+`s = p/2`), realized as Mathlib's `Ring.choose`. -/
+def gbinom (s : ℝ) (j : ℕ) : ℝ := Ring.choose s j
+
+/-- Product formula for the generalized binomial coefficient (§1.3). -/
+lemma gbinom_eq_prod (s : ℝ) (j : ℕ) :
+    gbinom s j = (∏ l ∈ range j, (s - l)) / j.factorial := by
+  have h : (descPochhammer ℤ j).smeval s = (descPochhammer ℝ j).eval s := by
+    rw [← Polynomial.aeval_eq_smeval, Polynomial.aeval_def, ← Polynomial.eval_map,
+      descPochhammer_map]
+  rw [gbinom, Ring.choose_eq_smul, smul_eq_mul, h, descPochhammer_eval_eq_prod_range,
+    div_eq_inv_mul]
+
+lemma gbinom_succ (s : ℝ) (j : ℕ) :
+    gbinom s (j + 1) = gbinom s j * ((s - j) / (j + 1)) := by
+  rw [gbinom_eq_prod, gbinom_eq_prod, prod_range_succ, Nat.factorial_succ]
+  push_cast
+  field_simp
+
+/-- Sign pattern of `binom(s, j)` (§1.3): for `s > 0` not an integer, `binom(s, j) > 0` for
+`j ≤ ⌈s⌉`, and for `j > ⌈s⌉` its sign is `(-1)^(j - ⌈s⌉)` (negative at `⌈s⌉ + 1`, then
+alternating). -/
+theorem gbinom_sign {s : ℝ} (_hs : 0 < s) (hsZ : ∀ k : ℕ, s ≠ k) (j : ℕ) :
+    0 < (-1) ^ (j - ⌈s⌉₊) * gbinom s j := by
+  induction j with
+  | zero => simp [gbinom]
+  | succ j ih =>
+    rw [gbinom_succ]
+    have hj : (0 : ℝ) < j + 1 := by positivity
+    rcases lt_or_gt_of_ne (hsZ j) with h | h
+    · -- `s < j`, so `⌈s⌉ ≤ j` and the new factor is negative
+      have hc : ⌈s⌉₊ ≤ j := Nat.ceil_le.mpr h.le
+      have : j + 1 - ⌈s⌉₊ = (j - ⌈s⌉₊) + 1 := by omega
+      rw [this, pow_succ]
+      have hneg : (s - j) / (j + 1) < 0 := div_neg_of_neg_of_pos (by linarith) hj
+      have : (-1 : ℝ) ^ (j - ⌈s⌉₊) * (-1) * (gbinom s j * ((s - j) / (j + 1))) =
+          ((-1) ^ (j - ⌈s⌉₊) * gbinom s j) * (-((s - j) / (j + 1))) := by ring
+      rw [this]
+      exact mul_pos ih (by linarith)
+    · -- `j < s`, so `j + 1 ≤ ⌈s⌉` and the new factor is positive
+      have hc : j + 1 ≤ ⌈s⌉₊ := by
+        have := Nat.lt_ceil.mpr h
+        omega
+      have h1 : j + 1 - ⌈s⌉₊ = 0 := by omega
+      have h2 : j - ⌈s⌉₊ = 0 := by omega
+      rw [h1, pow_zero, one_mul]
+      rw [h2, pow_zero, one_mul] at ih
+      exact mul_pos ih (div_pos (by linarith) hj)
+
+/-- `|binom(s, j)| ≤ |binom(s, J)| S^(j-J)` for `0 ≤ s ≤ S`, `1 ≤ S`, `J ≤ j`. -/
+lemma abs_gbinom_le {s S : ℝ} (hs : 0 ≤ s) (hsS : s ≤ S) (hS : 1 ≤ S) {J j : ℕ} (hJj : J ≤ j) :
+    |gbinom s j| ≤ |gbinom s J| * S ^ (j - J) := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le hJj
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [← add_assoc, gbinom_succ, abs_mul, show J + k + 1 - J = (J + k - J) + 1 by omega,
+      pow_succ, ← mul_assoc]
+    refine mul_le_mul (ih (by omega)) ?_ (abs_nonneg _) (by positivity)
+    rw [abs_div, abs_of_pos (by positivity : (0 : ℝ) < (J + k : ℕ) + 1), div_le_iff₀ (by positivity)]
+    rw [abs_le]
+    constructor <;> push_cast <;> nlinarith
+
+/-! ## Binomial series -/
+
+/-- The binomial series `(1 + z)^s = ∑ binom(s, ℓ) z^ℓ` for `|z| < 1`. -/
+lemma hasSum_gbinom_mul_pow (s : ℝ) {z : ℂ} (hz : ‖z‖ < 1) :
+    HasSum (fun ℓ => (gbinom s ℓ : ℂ) * z ^ ℓ) ((1 + z) ^ (s : ℂ)) := by
+  have hmem : z ∈ Metric.eball (0 : ℂ) 1 := by
+    rw [mem_eball_zero_iff]
+    rw [← ofReal_norm]
+    exact ENNReal.ofReal_lt_one.mpr hz
+  have h := (Complex.one_add_cpow_hasFPowerSeriesOnBall_zero (a := (s : ℂ))).hasSum hmem
+  rw [binomialSeries, FormalMultilinearSeries.ofScalars_apply_eq'] at h
+  simpa [gbinom, Complex.ofReal_choose, smul_eq_mul, zero_add] using h
+
+/-- Absolute convergence of the binomial series inside the unit disc. -/
+lemma summable_abs_gbinom_mul_pow (s : ℝ) {r : ℝ} (hr0 : 0 ≤ r) (hr : r < 1) :
+    Summable (fun ℓ => |gbinom s ℓ| * r ^ ℓ) := by
+  have hmem : (r : ℂ) ∈ Metric.eball (0 : ℂ) (binomialSeries ℂ (s : ℂ)).radius := by
+    rw [mem_eball_zero_iff]
+    refine lt_of_lt_of_le ?_ binomialSeries_radius_ge_one
+    rw [← ofReal_norm]
+    exact ENNReal.ofReal_lt_one.mpr (by simpa [abs_of_nonneg hr0] using hr)
+  have := (binomialSeries ℂ (s : ℂ)).summable_norm_apply hmem
+  simp_rw [binomialSeries, FormalMultilinearSeries.ofScalars_apply_eq] at this
+  refine this.congr fun n => ?_
+  simp [gbinom, ← Complex.ofReal_choose, abs_of_nonneg hr0]
+
+/-- `|w|^p = w^(p/2) · conj(w^(p/2))`. -/
+lemma norm_rpow_eq_cpow_mul_conj (p : ℝ) (w : ℂ) :
+    ((‖w‖ ^ p : ℝ) : ℂ) = w ^ ((p / 2 : ℝ) : ℂ) * conj (w ^ ((p / 2 : ℝ) : ℂ)) := by
+  rw [Complex.mul_conj, Complex.normSq_eq_norm_sq, norm_cpow_real, ← Real.rpow_natCast,
+    ← Real.rpow_mul (norm_nonneg _)]
+  norm_num
+
+/-- Double series for `|1 + z|^p` (first line of (4.2)), valid for `|z| < 1`. -/
+lemma hasSum_norm_one_add_rpow (p : ℝ) {z : ℂ} (hz : ‖z‖ < 1) :
+    HasSum (fun lm : ℕ × ℕ =>
+        ((gbinom (p / 2) lm.1 * gbinom (p / 2) lm.2 : ℝ) : ℂ) * (z ^ lm.1 * conj z ^ lm.2))
+      ((‖1 + z‖ ^ p : ℝ) : ℂ) := by
+  have h1 := hasSum_gbinom_mul_pow (p / 2) hz
+  have h2 : HasSum (fun m => (gbinom (p / 2) m : ℂ) * conj z ^ m)
+      (conj ((1 + z) ^ ((p / 2 : ℝ) : ℂ))) := by
+    have := Complex.hasSum_conj'.mpr h1
+    refine this.congr_fun fun m => ?_
+    simp only [map_mul, map_pow, conj_ofReal]
+  have hs1 : Summable fun ℓ => ‖(gbinom (p / 2) ℓ : ℂ) * z ^ ℓ‖ :=
+    (summable_abs_gbinom_mul_pow (p / 2) (norm_nonneg z) hz).congr fun ℓ => by
+      rw [norm_mul, norm_pow, norm_real, Real.norm_eq_abs]
+  have hs2 : Summable fun m => ‖(gbinom (p / 2) m : ℂ) * conj z ^ m‖ :=
+    (summable_abs_gbinom_mul_pow (p / 2) (norm_nonneg z) hz).congr fun ℓ => by
+      rw [norm_mul, norm_pow, norm_real, Real.norm_eq_abs, RCLike.norm_conj]
+  have h4 := summable_mul_of_summable_norm hs1 hs2
+  have h3 := h1.mul h2 h4
+  rw [norm_rpow_eq_cpow_mul_conj]
+  convert h3 using 1
+  funext lm
+  simp only [ofReal_mul]
+  ring
+
+end Auto
+
+namespace Auto
+
+/-! ## §4: Taylor expansion (4.2) -/
+
+section Taylor
+
+variable {d : ℕ} {ι : Type*} [Fintype ι] [DecidableEq ι]
+
+/-- The trigonometric polynomial `∑_i b_i e(ν_i · x)`. -/
+def trig (ν : ι → Fin d → ℤ) (b : ι → ℝ) (x : Fin d → ℝ) : ℂ :=
+  ∑ i, (b i : ℂ) * e (dot (ν i) x)
+
+/-- `J_p(b) = ∫_{[0,1]^d} |1 + ∑_i b_i e(ν_i · x)|^p dx`, the quantity (4.1) expanded in (4.2). -/
+def J (p : ℝ) (ν : ι → Fin d → ℤ) (b : ι → ℝ) : ℝ :=
+  ∫ x, ‖1 + trig ν b x‖ ^ p ∂cube d
+
+/-- The frequency `∑_i β_i ν_i` attached to a multi-index `β`. -/
+def freq (ν : ι → Fin d → ℤ) (β : ι → ℕ) : Fin d → ℤ := ∑ i, (β i : ℤ) • ν i
+
+/-- The monomial `b^β = ∏_i b_i^{β_i}` (§1.3). -/
+def mpow (b : ι → ℝ) (β : ι → ℕ) : ℝ := ∏ i, b i ^ β i
+
+/-- The multinomial coefficient `binom(|β|; β)` (§1.3). -/
+def mult (β : ι → ℕ) : ℝ := Nat.multinomial univ β
+
+/-- The coefficient of `binom(p/2,ℓ) binom(p/2,m)` in (4.2): the sum over `|β| = ℓ`, `|γ| = m`
+of `binom(|β|;β) binom(|γ|;γ) b^{β+γ} I(β - γ)`, where `I(β - γ) = 1` iff
+`∑ (β_i - γ_i) ν_i = 0` ((4.3)). -/
+def Sterm (ν : ι → Fin d → ℤ) (b : ι → ℝ) (ℓ m : ℕ) : ℝ :=
+  ∑ β ∈ univ.piAntidiag ℓ, ∑ γ ∈ univ.piAntidiag m,
+    mult β * mult γ * (if freq ν β = freq ν γ then mpow b β * mpow b γ else 0)
+
+omit [DecidableEq ι] in
+lemma norm_trig_le (ν : ι → Fin d → ℤ) (b : ι → ℝ) (x : Fin d → ℝ) :
+    ‖trig ν b x‖ ≤ ∑ i, |b i| := by
+  unfold trig
+  refine (norm_sum_le _ _).trans (le_of_eq ?_)
+  refine sum_congr rfl fun i _ => ?_
+  rw [norm_mul, norm_e, mul_one, norm_real, Real.norm_eq_abs]
+
+omit [DecidableEq ι] in
+@[fun_prop]
+lemma continuous_trig (ν : ι → Fin d → ℤ) (b : ι → ℝ) : Continuous (trig ν b) := by
+  unfold trig
+  fun_prop
+
+lemma e_natCast_mul (k : ℕ) (a : ℝ) : e (k * a) = e a ^ k := by
+  have := e_mul_intCast_mul k a
+  simpa using this
+
+omit [DecidableEq ι] in
+lemma e_dot_freq (ν : ι → Fin d → ℤ) (β : ι → ℕ) (x : Fin d → ℝ) :
+    e (dot (freq ν β) x) = ∏ i, e (dot (ν i) x) ^ β i := by
+  rw [freq, dot_sum, e_sum]
+  refine prod_congr rfl fun i _ => ?_
+  rw [dot_smul, ← e_natCast_mul]
+  norm_cast
+
+/-- Multinomial expansion of `(∑ b_i e(ν_i·x))^ℓ`. -/
+lemma trig_pow (ν : ι → Fin d → ℤ) (b : ι → ℝ) (x : Fin d → ℝ) (ℓ : ℕ) :
+    trig ν b x ^ ℓ =
+      ∑ β ∈ univ.piAntidiag ℓ, ((mult β * mpow b β : ℝ) : ℂ) * e (dot (freq ν β) x) := by
+  rw [trig, sum_pow_eq_sum_piAntidiag]
+  refine sum_congr rfl fun β _ => ?_
+  rw [e_dot_freq, mult, mpow]
+  push_cast
+  rw [mul_assoc, ← prod_mul_distrib]
+  congr 2
+  funext i
+  rw [mul_pow]
+
+lemma conj_trig_pow (ν : ι → Fin d → ℤ) (b : ι → ℝ) (x : Fin d → ℝ) (m : ℕ) :
+    conj (trig ν b x) ^ m =
+      ∑ γ ∈ univ.piAntidiag m, ((mult γ * mpow b γ : ℝ) : ℂ) * e (-dot (freq ν γ) x) := by
+  rw [← map_pow, trig_pow, map_sum]
+  refine sum_congr rfl fun γ _ => ?_
+  rw [map_mul, conj_ofReal, e_neg]
+
+/-- Integration of the expanded power (the step from the second to the third line of (4.2),
+using (4.3)). -/
+lemma integral_trig_pow_mul_conj_pow (ν : ι → Fin d → ℤ) (b : ι → ℝ) (ℓ m : ℕ) :
+    ∫ x, trig ν b x ^ ℓ * conj (trig ν b x) ^ m ∂cube d = (Sterm ν b ℓ m : ℂ) := by
+  simp_rw [trig_pow, conj_trig_pow, sum_mul_sum]
+  rw [integral_finsetSum _ fun β _ => integrable_finsetSum _ fun γ _ =>
+    integrable_cube_of_continuous (by fun_prop)]
+  rw [Sterm, ofReal_sum]
+  refine sum_congr rfl fun β _ => ?_
+  rw [integral_finsetSum _ fun γ _ => integrable_cube_of_continuous (by fun_prop), ofReal_sum]
+  refine sum_congr rfl fun γ _ => ?_
+  have h : ∀ x, ((mult β * mpow b β : ℝ) : ℂ) * e (dot (freq ν β) x) *
+      (((mult γ * mpow b γ : ℝ) : ℂ) * e (-dot (freq ν γ) x)) =
+      ((mult β * mpow b β * (mult γ * mpow b γ) : ℝ) : ℂ) *
+        e (dot (freq ν β - freq ν γ) x) := by
+    intro x
+    rw [dot_sub, sub_eq_add_neg, e_add]
+    push_cast
+    ring
+  simp_rw [h]
+  rw [integral_const_mul, integral_e_dot]
+  simp only [sub_eq_zero]
+  split_ifs <;> push_cast <;> ring
+
+/-- **Taylor expansion (4.2).** For `∑ |b_i| < 1`,
+`∫_{[0,1]^d} |1 + ∑ b_i e(ν_i·x)|^p dx = ∑_{ℓ,m} binom(p/2,ℓ) binom(p/2,m) S_{ℓ,m}(b)`,
+where `S_{ℓ,m}(b) = ∑_{|β|=ℓ, |γ|=m} binom(|β|;β) binom(|γ|;γ) b^{β+γ} I(β-γ)`. -/
+theorem hasSum_J (p : ℝ) (ν : ι → Fin d → ℤ) (b : ι → ℝ) (hb : ∑ i, |b i| < 1) :
+    HasSum (fun lm : ℕ × ℕ => gbinom (p / 2) lm.1 * gbinom (p / 2) lm.2 * Sterm ν b lm.1 lm.2)
+      (J p ν b) := by
+  set R := ∑ i, |b i| with hR
+  have hR0 : 0 ≤ R := sum_nonneg fun i _ => abs_nonneg _
+  have hz : ∀ x, ‖trig ν b x‖ < 1 := fun x => (norm_trig_le ν b x).trans_lt hb
+  let F : ℕ × ℕ → (Fin d → ℝ) → ℂ := fun lm x =>
+    ((gbinom (p / 2) lm.1 * gbinom (p / 2) lm.2 : ℝ) : ℂ) *
+      (trig ν b x ^ lm.1 * conj (trig ν b x) ^ lm.2)
+  have hFc : ∀ lm, Continuous (F lm) := fun lm => by fun_prop
+  have hFbound : ∀ lm x, ‖F lm x‖ ≤
+      (|gbinom (p / 2) lm.1| * R ^ lm.1) * (|gbinom (p / 2) lm.2| * R ^ lm.2) := by
+    intro lm x
+    simp only [F, norm_mul, norm_pow, RCLike.norm_conj, norm_real, Real.norm_eq_abs]
+    have h1 := norm_trig_le ν b x
+    have := pow_le_pow_left₀ (norm_nonneg _) h1 lm.1
+    have := pow_le_pow_left₀ (norm_nonneg _) h1 lm.2
+    calc |gbinom (p / 2) lm.1| * |gbinom (p / 2) lm.2| *
+          (‖trig ν b x‖ ^ lm.1 * ‖trig ν b x‖ ^ lm.2)
+        ≤ |gbinom (p / 2) lm.1| * |gbinom (p / 2) lm.2| * (R ^ lm.1 * R ^ lm.2) := by
+          gcongr
+      _ = _ := by ring
+  have hsum1 := summable_abs_gbinom_mul_pow (p / 2) hR0 hb
+  have hsumB : Summable fun lm : ℕ × ℕ =>
+      (|gbinom (p / 2) lm.1| * R ^ lm.1) * (|gbinom (p / 2) lm.2| * R ^ lm.2) := by
+    have := summable_mul_of_summable_norm (f := fun ℓ => |gbinom (p / 2) ℓ| * R ^ ℓ)
+      (g := fun ℓ => |gbinom (p / 2) ℓ| * R ^ ℓ)
+      (hsum1.congr fun ℓ => by rw [Real.norm_of_nonneg (by positivity)])
+      (hsum1.congr fun ℓ => by rw [Real.norm_of_nonneg (by positivity)])
+    exact this
+  have hint : ∀ lm, Integrable (F lm) (cube d) := fun lm => integrable_cube_of_continuous (hFc lm)
+  have hsumI : Summable fun lm => ∫ x, ‖F lm x‖ ∂cube d := by
+    refine hsumB.of_nonneg_of_le (fun lm => integral_nonneg fun x => norm_nonneg _) fun lm => ?_
+    calc ∫ x, ‖F lm x‖ ∂cube d ≤ ∫ _x, (|gbinom (p / 2) lm.1| * R ^ lm.1) *
+          (|gbinom (p / 2) lm.2| * R ^ lm.2) ∂cube d :=
+          integral_mono (hint lm).norm (integrable_const _) fun x => hFbound lm x
+      _ = _ := by simp
+  have hH := hasSum_integral_of_summable_integral_norm hint hsumI
+  have hpt : ∀ x, ∑' lm, F lm x = ((‖1 + trig ν b x‖ ^ p : ℝ) : ℂ) := fun x =>
+    (hasSum_norm_one_add_rpow p (hz x)).tsum_eq
+  simp_rw [hpt] at hH
+  rw [integral_complex_ofReal] at hH
+  have hI : ∀ lm, ∫ x, F lm x ∂cube d =
+      ((gbinom (p / 2) lm.1 * gbinom (p / 2) lm.2 * Sterm ν b lm.1 lm.2 : ℝ) : ℂ) := by
+    intro lm
+    simp only [F]
+    rw [integral_const_mul, integral_trig_pow_mul_conj_pow]
+    push_cast
+    ring
+  simp_rw [hI] at hH
+  exact Complex.hasSum_ofReal.mp hH
+
+end Taylor
+
+end Auto
+
+namespace Auto
+
+/-! ## §4: the vectors `v` and `c` ((4.4)–(4.7)) -/
+
+section Relation
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- The `d × (d+1)` integer matrix `(n_0, …, n_d)` with columns `n_j`. -/
+def nmat (n : Fin (d + 1) → Fin d → ℤ) : Matrix (Fin d) (Fin (d + 1)) ℤ :=
+  Matrix.of fun i j => n j i
+
+/-- The `(d+1) × (d+1)` matrix with first row `x` and remaining rows `(n_0, …, n_d)`,
+as in (4.4). -/
+def augMat (x : Fin (d + 1) → ℤ) (n : Fin (d + 1) → Fin d → ℤ) :
+    Matrix (Fin (d + 1)) (Fin (d + 1)) ℤ :=
+  Matrix.of (Fin.cons x fun i => nmat n i)
+
+/-- The matrix `(ñ_0, …, ñ_d)` whose columns are `ñ_j = (1, n_j)`. -/
+def tildeMat (n : Fin (d + 1) → Fin d → ℤ) : Matrix (Fin (d + 1)) (Fin (d + 1)) ℤ :=
+  augMat 1 n
+
+/-- The vector `v` of (4.4): `x ↦ det(x; n_0, …, n_d) = x · v`. -/
+def vvec (n : Fin (d + 1) → Fin d → ℤ) (j : Fin (d + 1)) : ℤ :=
+  (-1) ^ (j : ℕ) * ((nmat n).submatrix id j.succAbove).det
+
+/-- (4.4): `det(x; n_0, …, n_d) = x · v`. -/
+lemma det_augMat (x : Fin (d + 1) → ℤ) (n : Fin (d + 1) → Fin d → ℤ) :
+    (augMat x n).det = ∑ j, x j * vvec n j := by
+  rw [Matrix.det_succ_row_zero]
+  refine sum_congr rfl fun j _ => ?_
+  have : (augMat x n).submatrix Fin.succ j.succAbove = (nmat n).submatrix id j.succAbove := by
+    ext i k
+    simp [augMat]
+  rw [this, vvec]
+  simp [augMat]
+  ring
+
+/-- (4.4): `v` lies in the null space of `(n_0, …, n_d)`. -/
+lemma nmat_mulVec_vvec (n : Fin (d + 1) → Fin d → ℤ) : nmat n *ᵥ vvec n = 0 := by
+  funext i
+  simp only [Matrix.mulVec, dotProduct, Pi.zero_apply]
+  have h := det_augMat (nmat n i) n
+  rw [Matrix.det_zero_of_row_eq (i := 0) (j := i.succ) (Fin.succ_ne_zero i).symm] at h
+  · exact h.symm
+  · funext k
+    simp [augMat]
+
+/-- (4.5): `(1, …, 1) · v = det(ñ_0, …, ñ_d)`. -/
+lemma sum_vvec (n : Fin (d + 1) → Fin d → ℤ) : ∑ j, vvec n j = (tildeMat n).det := by
+  rw [tildeMat, det_augMat]
+  simp
+
+/-- (4.6): if `det(ñ_0,…,ñ_d) ≠ 0` and `(n_0,…,n_d) u = 0`, then
+`det(ñ) · u = ((1,…,1) · u) · v`; in particular the null space is spanned by `v`. -/
+lemma det_smul_eq_of_mulVec_eq_zero (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {u : Fin (d + 1) → ℤ} (hu : nmat n *ᵥ u = 0) :
+    (tildeMat n).det • u = (∑ j, u j) • vvec n := by
+  set y := (tildeMat n).det • u - (∑ j, u j) • vvec n
+  suffices hy : y = 0 from sub_eq_zero.mp hy
+  refine Matrix.eq_zero_of_mulVec_eq_zero hΔ ?_
+  have hNy : nmat n *ᵥ y = 0 := by
+    simp only [y, Matrix.mulVec_sub, Matrix.mulVec_smul, hu, nmat_mulVec_vvec, smul_zero,
+      sub_zero]
+  funext i
+  refine Fin.cases ?_ (fun i => ?_) i
+  · simp only [Matrix.mulVec, dotProduct, tildeMat, augMat, Matrix.of_apply, Fin.cons_zero,
+      Pi.one_apply, one_mul, Pi.zero_apply]
+    simp only [y, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, sum_sub_distrib, ← mul_sum,
+      sum_vvec]
+    ring
+  · have := congr_fun hNy i
+    simpa [Matrix.mulVec, dotProduct, tildeMat, augMat] using this
+
+/-- The gcd `D = gcd(v_0, …, v_d)`. -/
+def Dgcd (n : Fin (d + 1) → Fin d → ℤ) : ℤ := univ.gcd (vvec n)
+
+lemma exists_cvec (n : Fin (d + 1) → Fin d → ℤ) :
+    ∃ c : Fin (d + 1) → ℤ, (∀ j, vvec n j = Dgcd n * c j) ∧ univ.gcd c = 1 := by
+  obtain ⟨g, hg, h1⟩ := Finset.extract_gcd (vvec n) (s := univ) univ_nonempty
+  exact ⟨g, fun j => hg j (mem_univ j), h1⟩
+
+/-- The primitive vector `c = D⁻¹ v` of (4.7). -/
+def cvec (n : Fin (d + 1) → Fin d → ℤ) : Fin (d + 1) → ℤ := Classical.choose (exists_cvec n)
+
+lemma vvec_eq (n : Fin (d + 1) → Fin d → ℤ) (j : Fin (d + 1)) :
+    vvec n j = Dgcd n * cvec n j :=
+  (Classical.choose_spec (exists_cvec n)).1 j
+
+lemma gcd_cvec (n : Fin (d + 1) → Fin d → ℤ) : univ.gcd (cvec n) = 1 :=
+  (Classical.choose_spec (exists_cvec n)).2
+
+lemma Dgcd_ne_zero (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) : Dgcd n ≠ 0 := by
+  intro h
+  apply hΔ
+  rw [← sum_vvec]
+  exact sum_eq_zero fun j _ => by rw [vvec_eq, h, zero_mul]
+
+/-- `(1,…,1) · c = D⁻¹ det(ñ_0,…,ñ_d)`. -/
+lemma sum_cvec_mul (n : Fin (d + 1) → Fin d → ℤ) :
+    Dgcd n * ∑ j, cvec n j = (tildeMat n).det := by
+  rw [← sum_vvec, mul_sum]
+  exact sum_congr rfl fun j _ => (vvec_eq n j).symm
+
+lemma sum_cvec_ne_zero (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) :
+    ∑ j, cvec n j ≠ 0 := by
+  intro h
+  apply hΔ
+  rw [← sum_cvec_mul, h, mul_zero]
+
+lemma nmat_mulVec_cvec (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) :
+    nmat n *ᵥ cvec n = 0 := by
+  have h := nmat_mulVec_vvec n
+  have hv : vvec n = Dgcd n • cvec n := funext fun j => by rw [vvec_eq]; rfl
+  rw [hv, Matrix.mulVec_smul] at h
+  exact (smul_eq_zero.mp h).resolve_left (Dgcd_ne_zero n hΔ)
+
+/-- (4.7): for integer `u`, `(n_0,…,n_d) u = 0` iff `u` is an integer multiple of `c`. -/
+theorem mulVec_eq_zero_iff (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    (u : Fin (d + 1) → ℤ) : nmat n *ᵥ u = 0 ↔ ∃ k : ℤ, u = k • cvec n := by
+  constructor
+  · intro hu
+    have h := det_smul_eq_of_mulVec_eq_zero n hΔ hu
+    set σ := ∑ j, cvec n j
+    have hσ : σ ≠ 0 := sum_cvec_ne_zero n hΔ
+    have hD := Dgcd_ne_zero n hΔ
+    -- `σ u = (∑ u) c`
+    have h2 : ∀ j, σ * u j = (∑ i, u i) * cvec n j := by
+      intro j
+      have := congr_fun h j
+      simp only [Pi.smul_apply, smul_eq_mul, vvec_eq, ← sum_cvec_mul] at this
+      have : Dgcd n * (σ * u j) = Dgcd n * ((∑ i, u i) * cvec n j) := by
+        linear_combination this
+      exact mul_left_cancel₀ hD this
+    -- `σ ∣ ∑ u`
+    have hdvd : σ ∣ ∑ i, u i := by
+      have : σ ∣ univ.gcd fun j => (∑ i, u i) * cvec n j :=
+        Finset.dvd_gcd fun j _ => ⟨u j, by rw [← h2 j]⟩
+      rw [Finset.gcd_mul_left, gcd_cvec, mul_one] at this
+      exact dvd_normalize_iff.mp this
+    obtain ⟨k, hk⟩ := hdvd
+    refine ⟨k, funext fun j => ?_⟩
+    have := h2 j
+    rw [hk, mul_assoc] at this
+    simpa using mul_left_cancel₀ hσ this
+  · rintro ⟨k, rfl⟩
+    rw [Matrix.mulVec_smul, nmat_mulVec_cvec n hΔ, smul_zero]
+
+end Relation
+
+end Auto
+
+namespace Auto
+
+/-! ## §4: lowest-order terms ((4.8)) -/
+
+section LowestOrder
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- `c_+` of (4.8): the positive part of `c`. -/
+def cplus (n : Fin (d + 1) → Fin d → ℤ) : Fin (d + 1) → ℕ := fun i => (cvec n i).toNat
+
+/-- `c_-` of (4.8): the negative part of `c`. -/
+def cminus (n : Fin (d + 1) → Fin d → ℤ) : Fin (d + 1) → ℕ := fun i => (-cvec n i).toNat
+
+/-- The multi-index `c_+ + c_- = (|c_0|, …, |c_d|)`. -/
+def cabs (n : Fin (d + 1) → Fin d → ℤ) : Fin (d + 1) → ℕ := cplus n + cminus n
+
+lemma cvec_eq_sub (n : Fin (d + 1) → Fin d → ℤ) (i : Fin (d + 1)) :
+    cvec n i = (cplus n i : ℤ) - cminus n i := by
+  simp only [cplus, cminus]
+  omega
+
+lemma cabs_apply (n : Fin (d + 1) → Fin d → ℤ) (i : Fin (d + 1)) :
+    (cabs n i : ℤ) = |cvec n i| := by
+  simp only [cabs, Pi.add_apply, cplus, cminus]
+  push_cast
+  rcases le_total 0 (cvec n i) with h | h
+  · rw [abs_of_nonneg h]; omega
+  · rw [abs_of_nonpos h]; omega
+
+lemma freq_sub_eq (n : Fin (d + 1) → Fin d → ℤ) (β γ : Fin (d + 1) → ℕ) :
+    freq n β - freq n γ = nmat n *ᵥ (fun i => (β i : ℤ) - γ i) := by
+  funext k
+  simp only [freq, Pi.sub_apply, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, mulVec,
+    dotProduct, nmat, of_apply, ← sum_sub_distrib]
+  exact sum_congr rfl fun i _ => by ring
+
+/-- (4.3) combined with (4.7): `I(β - γ) = 1` iff `β - γ ∈ ℤ c`. -/
+lemma freq_eq_iff (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    (β γ : Fin (d + 1) → ℕ) :
+    freq n β = freq n γ ↔ ∃ k : ℤ, ∀ i, (β i : ℤ) - γ i = k * cvec n i := by
+  rw [← sub_eq_zero, freq_sub_eq, mulVec_eq_zero_iff n hΔ]
+  constructor
+  · rintro ⟨k, hk⟩; exact ⟨k, fun i => by simpa using congr_fun hk i⟩
+  · rintro ⟨k, hk⟩; exact ⟨k, funext fun i => by simpa using hk i⟩
+
+lemma freq_cplus_cminus (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) :
+    freq n (cplus n) = freq n (cminus n) :=
+  (freq_eq_iff n hΔ _ _).mpr ⟨1, fun i => by rw [cvec_eq_sub]; ring⟩
+
+lemma cvec_ne_zero (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) :
+    cvec n ≠ 0 := by
+  intro h
+  apply sum_cvec_ne_zero n hΔ
+  simp [h]
+
+lemma cplus_ne_cminus (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) :
+    cplus n ≠ cminus n := by
+  intro h
+  apply cvec_ne_zero n hΔ
+  funext i
+  rw [cvec_eq_sub, h, sub_self, Pi.zero_apply]
+
+private lemma dom_aux (b g k c : ℤ) (hb : 0 ≤ b) (hg : 0 ≤ g) (hk : 1 ≤ k) (h : b - g = k * c) :
+    (c.toNat : ℤ) ≤ b ∧ ((-c).toNat : ℤ) ≤ g := by
+  rcases le_total 0 c with hc | hc
+  · have h1 : (c.toNat : ℤ) = c := Int.toNat_of_nonneg hc
+    have h2 : ((-c).toNat : ℤ) = 0 := by simp; omega
+    rw [h1, h2]
+    constructor <;> nlinarith
+  · have h1 : (c.toNat : ℤ) = 0 := by simp; omega
+    have h2 : ((-c).toNat : ℤ) = -c := Int.toNat_of_nonneg (by linarith)
+    rw [h1, h2]
+    constructor <;> nlinarith
+
+/-- §4, before (4.8): if `I(β - γ) = 1` and `β ≠ γ`, then `β - γ = kc` with `k ≠ 0`, and
+`(β, γ)` dominates `(c_+, c_-)` (if `k ≥ 1`) or `(c_-, c_+)` (if `k ≤ -1`) coordinatewise. -/
+lemma dominate (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {β γ : Fin (d + 1) → ℕ} (hrel : freq n β = freq n γ) (hne : β ≠ γ) :
+    (cplus n ≤ β ∧ cminus n ≤ γ) ∨ (cminus n ≤ β ∧ cplus n ≤ γ) := by
+  obtain ⟨k, hk⟩ := (freq_eq_iff n hΔ β γ).mp hrel
+  rcases lt_trichotomy k 0 with hk0 | rfl | hk0
+  · right
+    refine ⟨fun i => ?_, fun i => ?_⟩
+    · have := (dom_aux (γ i) (β i) (-k) (cvec n i) (by positivity) (by positivity) (by omega)
+        (by linear_combination -(hk i))).2
+      simp only [cminus]; exact_mod_cast this
+    · have := (dom_aux (γ i) (β i) (-k) (cvec n i) (by positivity) (by positivity) (by omega)
+        (by linear_combination -(hk i))).1
+      simp only [cplus]; exact_mod_cast this
+  · exact absurd (funext fun i => by
+      have := hk i
+      rw [zero_mul, sub_eq_zero] at this
+      exact_mod_cast this) hne
+  · left
+    refine ⟨fun i => ?_, fun i => ?_⟩
+    · have := (dom_aux (β i) (γ i) k (cvec n i) (by positivity) (by positivity) (by omega)
+        (hk i)).1
+      simp only [cplus]; exact_mod_cast this
+    · have := (dom_aux (β i) (γ i) k (cvec n i) (by positivity) (by positivity) (by omega)
+        (hk i)).2
+      simp only [cminus]; exact_mod_cast this
+
+/-- §4: off-diagonal terms are divisible by `b^{c_- + c_+}`: `c_+ + c_- ≤ β + γ`. -/
+lemma cabs_le_add (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {β γ : Fin (d + 1) → ℕ} (hrel : freq n β = freq n γ) (hne : β ≠ γ) :
+    cabs n ≤ β + γ := by
+  rcases dominate n hΔ hrel hne with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · exact add_le_add h1 h2
+  · intro i
+    have a1 : cminus n i ≤ β i := h1 i
+    have a2 : cplus n i ≤ γ i := h2 i
+    simp only [cabs, Pi.add_apply]
+    omega
+
+/-- The two lowest-order pairs `(c_+, c_-)` and `(c_-, c_+)` (§4, before (4.8)). -/
+def IsMain (n : Fin (d + 1) → Fin d → ℤ) (β γ : Fin (d + 1) → ℕ) : Prop :=
+  (β = cplus n ∧ γ = cminus n) ∨ (β = cminus n ∧ γ = cplus n)
+
+instance (n : Fin (d + 1) → Fin d → ℤ) (β γ : Fin (d + 1) → ℕ) : Decidable (IsMain n β γ) := by
+  unfold IsMain; infer_instance
+
+private lemma sum_lt_sum_of_le_ne {f g : Fin (d + 1) → ℕ} (h : f ≤ g) (hne : f ≠ g) :
+    ∑ i, f i < ∑ i, g i := by
+  obtain ⟨i, hi⟩ : ∃ i, f i ≠ g i := by
+    by_contra h'; push Not at h'; exact hne (funext h')
+  exact Finset.sum_lt_sum (fun j _ => h j) ⟨i, mem_univ _, lt_of_le_of_ne (h i) hi⟩
+
+/-- §4: every off-diagonal term other than the two lowest-order pairs has total degree
+`> |c|`. -/
+lemma degree_gt_of_not_main (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {β γ : Fin (d + 1) → ℕ} (hrel : freq n β = freq n γ) (hne : β ≠ γ) (hm : ¬ IsMain n β γ) :
+    ∑ i, cabs n i < ∑ i, β i + ∑ i, γ i := by
+  have hsplit : ∑ i, cabs n i = ∑ i, cplus n i + ∑ i, cminus n i := by
+    simp [cabs, sum_add_distrib]
+  rw [hsplit]
+  rcases dominate n hΔ hrel hne with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · by_cases e1 : cplus n = β
+    · have e2 : cminus n ≠ γ := fun e2 => hm (Or.inl ⟨e1.symm, e2.symm⟩)
+      have := sum_lt_sum_of_le_ne h2 e2
+      rw [e1]; omega
+    · have := sum_lt_sum_of_le_ne h1 e1
+      have := Finset.sum_le_sum fun i (_ : i ∈ univ) => h2 i
+      omega
+  · by_cases e1 : cminus n = β
+    · have e2 : cplus n ≠ γ := fun e2 => hm (Or.inr ⟨e1.symm, e2.symm⟩)
+      have := sum_lt_sum_of_le_ne h2 e2
+      rw [e1]; omega
+    · have := sum_lt_sum_of_le_ne h1 e1
+      have := Finset.sum_le_sum fun i (_ : i ∈ univ) => h2 i
+      omega
+
+end LowestOrder
+
+end Auto
+
+namespace Auto
+
+/-! ## §4: Proposition 4.1 -/
+
+section Prop41
+
+variable {d : ℕ}
+
+/-- The coefficient vector `(|a_0|, …, |a_d|)`. -/
+def absv {ι : Type*} (a : ι → ℝ) : ι → ℝ := fun i => |a i|
+
+lemma mpow_absv {ι : Type*} [Fintype ι] (a : ι → ℝ) (β : ι → ℕ) :
+    mpow (absv a) β = |mpow a β| := by
+  simp [mpow, absv, Finset.abs_prod, abs_pow]
+
+lemma mpow_add {ι : Type*} [Fintype ι] (a : ι → ℝ) (β γ : ι → ℕ) :
+    mpow a (β + γ) = mpow a β * mpow a γ := by
+  simp [mpow, pow_add, prod_mul_distrib]
+
+lemma mult_nonneg {ι : Type*} [Fintype ι] (β : ι → ℕ) : 0 ≤ mult β := by
+  unfold mult; positivity
+
+/-- `∑_{|β| = ℓ} binom(|β|;β) = (card ι)^ℓ`. -/
+lemma sum_mult {ι : Type*} [Fintype ι] [DecidableEq ι] (ℓ : ℕ) :
+    ∑ β ∈ (univ : Finset ι).piAntidiag ℓ, mult β = (Fintype.card ι : ℝ) ^ ℓ := by
+  have := Finset.sum_pow_eq_sum_piAntidiag (R := ℝ) (univ : Finset ι) (fun _ : ι => (1 : ℝ)) ℓ
+  simp only [one_pow, prod_const_one, mul_one, sum_const, card_univ, nsmul_eq_mul,
+    mul_one] at this
+  rw [this]
+  rfl
+
+/-- Contribution of the pair `(β, γ)` to `J(a) - J(|a|)` in (4.2). -/
+def offTerm (n : Fin (d + 1) → Fin d → ℤ) (a : Fin (d + 1) → ℝ) (β γ : Fin (d + 1) → ℕ) : ℝ :=
+  mult β * mult γ *
+    (if freq n β = freq n γ then mpow a β * mpow a γ - mpow (absv a) β * mpow (absv a) γ
+    else 0)
+
+lemma Sterm_sub (n : Fin (d + 1) → Fin d → ℤ) (a : Fin (d + 1) → ℝ) (ℓ m : ℕ) :
+    Sterm n a ℓ m - Sterm n (absv a) ℓ m =
+      ∑ β ∈ univ.piAntidiag ℓ, ∑ γ ∈ univ.piAntidiag m, offTerm n a β γ := by
+  rw [Sterm, Sterm, ← sum_sub_distrib]
+  refine sum_congr rfl fun β _ => ?_
+  rw [← sum_sub_distrib]
+  refine sum_congr rfl fun γ _ => ?_
+  rw [offTerm]
+  split_ifs <;> ring
+
+/-- §4: the diagonal terms `β = γ` give identical contributions for `a` and `|a|`. -/
+lemma offTerm_diag (n : Fin (d + 1) → Fin d → ℤ) (a : Fin (d + 1) → ℝ) (β : Fin (d + 1) → ℕ) :
+    offTerm n a β β = 0 := by
+  simp [offTerm, mpow_absv, abs_mul_abs_self]
+
+lemma sum_absv {ι : Type*} [Fintype ι] (a : ι → ℝ) : ∑ i, |absv a i| = ∑ i, |a i| := by
+  simp [absv]
+
+/-- `J(a) - J(|a|) = ∑_{ℓ,m} binom(p/2,ℓ) binom(p/2,m) ∑_{|β|=ℓ,|γ|=m} offTerm`. -/
+lemma hasSum_diff (p : ℝ) (n : Fin (d + 1) → Fin d → ℤ) (a : Fin (d + 1) → ℝ)
+    (ha : ∑ i, |a i| < 1) :
+    HasSum (fun lm : ℕ × ℕ => gbinom (p / 2) lm.1 * gbinom (p / 2) lm.2 *
+        ∑ β ∈ univ.piAntidiag lm.1, ∑ γ ∈ univ.piAntidiag lm.2, offTerm n a β γ)
+      (J p n a - J p n (absv a)) := by
+  have h1 := hasSum_J p n a ha
+  have h2 := hasSum_J p n (absv a) (by rwa [sum_absv])
+  convert h1.sub h2 using 1
+  funext lm
+  rw [← Sterm_sub]
+  ring
+
+/-- The main term on the right of (4.9):
+`-2 binom(p/2,|c_-|) binom(p/2,|c_+|) binom(|c_-|;c_-) binom(|c_+|;c_+) (|a^{c_-+c_+}| - a^{c_-+c_+})`. -/
+def mainTerm (p : ℝ) (n : Fin (d + 1) → Fin d → ℤ) (a : Fin (d + 1) → ℝ) : ℝ :=
+  -2 * gbinom (p / 2) (∑ i, cminus n i) * gbinom (p / 2) (∑ i, cplus n i) *
+    mult (cminus n) * mult (cplus n) * (|mpow a (cabs n)| - mpow a (cabs n))
+
+lemma offTerm_main (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    (a : Fin (d + 1) → ℝ) :
+    offTerm n a (cplus n) (cminus n) =
+        mult (cplus n) * mult (cminus n) * (mpow a (cabs n) - |mpow a (cabs n)|) ∧
+      offTerm n a (cminus n) (cplus n) =
+        mult (cplus n) * mult (cminus n) * (mpow a (cabs n) - |mpow a (cabs n)|) := by
+  have hr := freq_cplus_cminus n hΔ
+  constructor
+  · rw [offTerm, ite_eq_left hr, mpow_absv, mpow_absv, ← abs_mul, ← mpow_add]
+    rfl
+  · rw [offTerm, ite_eq_left hr.symm, mpow_absv, mpow_absv, ← abs_mul, ← mpow_add, cabs,
+      add_comm (cplus n)]
+    ring
+
+lemma mem_piAntidiag_univ {ι : Type*} [Fintype ι] [DecidableEq ι] (β : ι → ℕ) (ℓ : ℕ) :
+    β ∈ univ.piAntidiag ℓ ↔ ∑ i, β i = ℓ := by
+  simp [mem_piAntidiag]
+
+lemma sum_sum_ite_eq_ite {α β : Type*} [DecidableEq α] [DecidableEq β] (A : Finset α)
+    (B : Finset β) (x : α) (y : β) (f : α → β → ℝ) :
+    ∑ a ∈ A, ∑ b ∈ B, (if a = x then (if b = y then f a b else 0) else 0) =
+      if x ∈ A ∧ y ∈ B then f x y else 0 := by
+  have : ∀ a, ∑ b ∈ B, (if a = x then (if b = y then f a b else 0) else 0) =
+      if a = x then ∑ b ∈ B, (if b = y then f a b else 0) else 0 := by
+    intro a; split_ifs <;> simp
+  simp_rw [this, sum_ite_eq']
+  by_cases hx : x ∈ A <;> by_cases hy : y ∈ B <;> simp [hx, hy]
+
+/-- The double sum restricted to the two lowest-order pairs. -/
+lemma sum_main (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    (a : Fin (d + 1) → ℝ) (ℓ m : ℕ) :
+    ∑ β ∈ univ.piAntidiag ℓ, ∑ γ ∈ univ.piAntidiag m,
+        (if IsMain n β γ then offTerm n a β γ else 0) =
+      (if (∑ i, cplus n i = ℓ ∧ ∑ i, cminus n i = m) then
+          mult (cplus n) * mult (cminus n) * (mpow a (cabs n) - |mpow a (cabs n)|) else 0) +
+      (if (∑ i, cminus n i = ℓ ∧ ∑ i, cplus n i = m) then
+          mult (cplus n) * mult (cminus n) * (mpow a (cabs n) - |mpow a (cabs n)|) else 0) := by
+  have hne := cplus_ne_cminus n hΔ
+  have hsplit : ∀ β γ, (if IsMain n β γ then offTerm n a β γ else 0) =
+      (if β = cplus n then (if γ = cminus n then offTerm n a β γ else 0) else 0) +
+      (if β = cminus n then (if γ = cplus n then offTerm n a β γ else 0) else 0) := by
+    intro β γ
+    unfold IsMain
+    by_cases h1 : β = cplus n
+    · subst h1
+      have : cplus n ≠ cminus n := hne
+      simp [this]
+    · by_cases h2 : β = cminus n <;> simp [h1, h2, Ne.symm hne]
+  simp_rw [hsplit, sum_add_distrib, sum_sum_ite_eq_ite, mem_piAntidiag_univ,
+    (offTerm_main n hΔ a).1, (offTerm_main n hΔ a).2]
+
+/-- The lowest-order terms sum to the main term of (4.9). -/
+lemma hasSum_main (p : ℝ) (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    (a : Fin (d + 1) → ℝ) :
+    HasSum (fun lm : ℕ × ℕ => gbinom (p / 2) lm.1 * gbinom (p / 2) lm.2 *
+        ∑ β ∈ univ.piAntidiag lm.1, ∑ γ ∈ univ.piAntidiag lm.2,
+          (if IsMain n β γ then offTerm n a β γ else 0))
+      (mainTerm p n a) := by
+  set P := ∑ i, cplus n i
+  set Q := ∑ i, cminus n i
+  set X := mult (cplus n) * mult (cminus n) * (mpow a (cabs n) - |mpow a (cabs n)|)
+  have h1 := hasSum_ite_eq (P, Q) (gbinom (p / 2) P * gbinom (p / 2) Q * X)
+  have h2 := hasSum_ite_eq (Q, P) (gbinom (p / 2) Q * gbinom (p / 2) P * X)
+  convert h1.add h2 using 1
+  · funext lm
+    rw [sum_main n hΔ a]
+    obtain ⟨ℓ, m⟩ := lm
+    simp only [Prod.mk.injEq, mul_add]
+    congr 1
+    · by_cases h : ℓ = P ∧ m = Q
+      · obtain ⟨rfl, rfl⟩ := h; rw [ite_eq_left ⟨rfl, rfl⟩, ite_eq_left ⟨rfl, rfl⟩]
+      · rw [ite_eq_right h, ite_eq_right (fun h' => h ⟨h'.1.symm, h'.2.symm⟩), mul_zero]
+    · by_cases h : ℓ = Q ∧ m = P
+      · obtain ⟨rfl, rfl⟩ := h; rw [ite_eq_left ⟨rfl, rfl⟩, ite_eq_left ⟨rfl, rfl⟩]
+      · rw [ite_eq_right h, ite_eq_right (fun h' => h ⟨h'.1.symm, h'.2.symm⟩), mul_zero]
+  · rw [mainTerm]
+    ring
+
+end Prop41
+
+end Auto
+
+namespace Auto
+
+/-! ## §4: the remainder in Proposition 4.1 -/
+
+section Remainder
+
+variable {d : ℕ}
+
+lemma mpow_absv_le {ι : Type*} [Fintype ι] (a : ι → ℝ) {r : ℝ} (hr : ∀ i, |a i| ≤ r)
+    (δ : ι → ℕ) : mpow (absv a) δ ≤ r ^ (∑ i, δ i) := by
+  rw [mpow, ← prod_pow_eq_pow_sum]
+  exact Finset.prod_le_prod₀ (fun i _ => by simp only [absv]; positivity)
+    fun i _ => pow_le_pow_left₀ (abs_nonneg _) (hr i) _
+
+lemma sum_cabs (n : Fin (d + 1) → Fin d → ℤ) :
+    ∑ i, cabs n i = ∑ i, cplus n i + ∑ i, cminus n i := by
+  simp [cabs, sum_add_distrib]
+
+/-- Coefficient bound for an off-diagonal pair: by domination,
+`|binom(s,|β|) binom(s,|γ|)| ≤ |binom(s,|c_+|) binom(s,|c_-|)| S^{|β|+|γ|-|c|}`. -/
+lemma abs_gbinom_mul_le (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {s S : ℝ} (hs : 0 ≤ s) (hsS : s ≤ S) (hS : 1 ≤ S)
+    {β γ : Fin (d + 1) → ℕ} (hrel : freq n β = freq n γ) (hne : β ≠ γ) :
+    |gbinom s (∑ i, β i) * gbinom s (∑ i, γ i)| ≤
+      |gbinom s (∑ i, cplus n i) * gbinom s (∑ i, cminus n i)| *
+        S ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i) := by
+  rw [sum_cabs, abs_mul, abs_mul]
+  rcases dominate n hΔ hrel hne with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · have e1 : ∑ i, cplus n i ≤ ∑ i, β i := sum_le_sum fun i _ => h1 i
+    have e2 : ∑ i, cminus n i ≤ ∑ i, γ i := sum_le_sum fun i _ => h2 i
+    have b1 := abs_gbinom_le hs hsS hS e1
+    have b2 := abs_gbinom_le hs hsS hS e2
+    calc |gbinom s (∑ i, β i)| * |gbinom s (∑ i, γ i)|
+        ≤ (|gbinom s (∑ i, cplus n i)| * S ^ (∑ i, β i - ∑ i, cplus n i)) *
+          (|gbinom s (∑ i, cminus n i)| * S ^ (∑ i, γ i - ∑ i, cminus n i)) :=
+          mul_le_mul b1 b2 (abs_nonneg _) (by positivity)
+      _ = _ := by
+          rw [show ∑ i, β i + ∑ i, γ i - (∑ i, cplus n i + ∑ i, cminus n i) =
+            (∑ i, β i - ∑ i, cplus n i) + (∑ i, γ i - ∑ i, cminus n i) by omega, pow_add]
+          ring
+  · have e1 : ∑ i, cminus n i ≤ ∑ i, β i := sum_le_sum fun i _ => h1 i
+    have e2 : ∑ i, cplus n i ≤ ∑ i, γ i := sum_le_sum fun i _ => h2 i
+    have b1 := abs_gbinom_le hs hsS hS e1
+    have b2 := abs_gbinom_le hs hsS hS e2
+    calc |gbinom s (∑ i, β i)| * |gbinom s (∑ i, γ i)|
+        ≤ (|gbinom s (∑ i, cminus n i)| * S ^ (∑ i, β i - ∑ i, cminus n i)) *
+          (|gbinom s (∑ i, cplus n i)| * S ^ (∑ i, γ i - ∑ i, cplus n i)) :=
+          mul_le_mul b1 b2 (abs_nonneg _) (by positivity)
+      _ = _ := by
+          rw [show ∑ i, β i + ∑ i, γ i - (∑ i, cplus n i + ∑ i, cminus n i) =
+            (∑ i, β i - ∑ i, cminus n i) + (∑ i, γ i - ∑ i, cplus n i) by omega, pow_add]
+          ring
+
+/-- Bound for one non-lowest-order pair (§4, before Prop 4.1). -/
+lemma abs_pair_le (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {s S r : ℝ} (hs : 0 ≤ s) (hsS : s ≤ S) (hS : 1 ≤ S) (hr0 : 0 ≤ r)
+    (a : Fin (d + 1) → ℝ) (hr : ∀ i, |a i| ≤ r) (β γ : Fin (d + 1) → ℕ) (hm : ¬ IsMain n β γ) :
+    |gbinom s (∑ i, β i) * gbinom s (∑ i, γ i) * offTerm n a β γ| ≤
+      mult β * mult γ * (2 * |gbinom s (∑ i, cplus n i) * gbinom s (∑ i, cminus n i)| *
+        |mpow a (cabs n)| *
+        (if ∑ i, cabs n i < ∑ i, β i + ∑ i, γ i then
+          (S * r) ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i) else 0)) := by
+  have hM := mult_nonneg β
+  have hM' := mult_nonneg γ
+  have hR : 0 ≤ mult β * mult γ * (2 * |gbinom s (∑ i, cplus n i) * gbinom s (∑ i, cminus n i)| *
+        |mpow a (cabs n)| *
+        (if ∑ i, cabs n i < ∑ i, β i + ∑ i, γ i then
+          (S * r) ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i) else 0)) := by
+    have : 0 ≤ (if ∑ i, cabs n i < ∑ i, β i + ∑ i, γ i then
+          (S * r) ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i) else (0 : ℝ)) := by
+      split_ifs
+      · exact pow_nonneg (mul_nonneg (by linarith) hr0) _
+      · exact le_refl 0
+    positivity
+  by_cases hrel : freq n β = freq n γ
+  swap
+  · simpa [offTerm, hrel] using hR
+  by_cases hne : β = γ
+  · subst hne; simpa [offTerm_diag] using hR
+  rw [ite_eq_left (degree_gt_of_not_main n hΔ hrel hne hm)]
+  have hle := cabs_le_add n hΔ hrel hne
+  set δ : Fin (d + 1) → ℕ := β + γ - cabs n
+  have hδ : β + γ = cabs n + δ := by
+    funext i
+    have : cabs n i ≤ β i + γ i := hle i
+    simp only [δ, Pi.add_apply, Pi.sub_apply]
+    omega
+  have hδsum : ∑ i, δ i = ∑ i, β i + ∑ i, γ i - ∑ i, cabs n i := by
+    have : ∑ i, (β i + γ i) = ∑ i, cabs n i + ∑ i, δ i := by
+      rw [← sum_add_distrib]; exact sum_congr rfl fun i _ => congr_fun hδ i
+    rw [sum_add_distrib] at this
+    omega
+  -- bound on the monomial difference
+  have hmon : |mpow a β * mpow a γ - mpow (absv a) β * mpow (absv a) γ| ≤
+      2 * (|mpow a (cabs n)| * r ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i)) := by
+    rw [mpow_absv, mpow_absv, ← abs_mul]
+    set X := mpow a β * mpow a γ with hX
+    have h1 : |X| = mpow (absv a) (cabs n) * mpow (absv a) δ := by
+      rw [hX, ← mpow_add, hδ, mpow_add, abs_mul, mpow_absv, mpow_absv]
+    have h2 := mpow_absv_le a hr δ
+    rw [hδsum] at h2
+    have h3 : 0 ≤ mpow (absv a) (cabs n) := by rw [mpow_absv]; exact abs_nonneg _
+    have h4 : abs (X - abs X) ≤ 2 * |X| := by
+      have := abs_sub X |X|
+      rw [abs_abs] at this
+      linarith
+    calc abs (X - abs X) ≤ 2 * |X| := h4
+      _ = 2 * (mpow (absv a) (cabs n) * mpow (absv a) δ) := by rw [h1]
+      _ ≤ 2 * (mpow (absv a) (cabs n) * r ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i)) := by
+          gcongr
+      _ = _ := by rw [mpow_absv]
+  have hcoef := abs_gbinom_mul_le n hΔ hs hsS hS hrel hne
+  rw [offTerm, ite_eq_left hrel, abs_mul, abs_mul (mult β * mult γ),
+    abs_of_nonneg (mul_nonneg hM hM'), mul_pow]
+  calc |gbinom s (∑ i, β i) * gbinom s (∑ i, γ i)| *
+        (mult β * mult γ * |mpow a β * mpow a γ - mpow (absv a) β * mpow (absv a) γ|)
+      ≤ (|gbinom s (∑ i, cplus n i) * gbinom s (∑ i, cminus n i)| *
+          S ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i)) *
+        (mult β * mult γ * (2 * (|mpow a (cabs n)| *
+          r ^ (∑ i, β i + ∑ i, γ i - ∑ i, cabs n i)))) := by
+        gcongr
+    _ = _ := by ring
+
+end Remainder
+
+end Auto
+
+namespace Auto
+
+section Prop41Bound
+
+variable {d : ℕ}
+
+/-- Geometric bound used to sum the remainder terms. -/
+lemma geom_le {D S r : ℝ} (hD : 1 ≤ D) (hS : 0 ≤ S) (hr : 0 ≤ r) (hq : D * S * r ≤ 1 / 2)
+    (K ℓ m : ℕ) :
+    D ^ (ℓ + m) * (if K < ℓ + m then (S * r) ^ (ℓ + m - K) else 0) ≤
+      D ^ K * (D * S * r) * 2 ^ (K + 1) * ((1 / 2) ^ ℓ * (1 / 2) ^ m) := by
+  have hq0 : 0 ≤ D * S * r := by have : (0 : ℝ) ≤ D := by linarith
+                                 positivity
+  split_ifs with h
+  · obtain ⟨j, hj⟩ : ∃ j, ℓ + m = K + 1 + j := ⟨ℓ + m - (K + 1), by omega⟩
+    rw [← pow_add (1 / 2 : ℝ) ℓ m, hj, show K + 1 + j - K = j + 1 by omega]
+    have e1 : D ^ (K + 1 + j) * (S * r) ^ (j + 1) = D ^ K * (D * S * r) * (D * S * r) ^ j := by
+      ring
+    have e2 : D ^ K * (D * S * r) * 2 ^ (K + 1) * (1 / 2 : ℝ) ^ (K + 1 + j) =
+        D ^ K * (D * S * r) * (1 / 2) ^ j := by
+      have h2 : (2 : ℝ) ^ (K + 1) * (1 / 2) ^ (K + 1) = 1 := by rw [← mul_pow]; norm_num
+      rw [pow_add (1 / 2 : ℝ) (K + 1) j]
+      linear_combination (D ^ K * (D * S * r) * (1 / 2) ^ j) * h2
+    rw [e1, e2]
+    have : (D * S * r) ^ j ≤ (1 / 2) ^ j := pow_le_pow_left₀ hq0 hq j
+    have : 0 ≤ D ^ K * (D * S * r) := by
+      have : (0 : ℝ) ≤ D := by linarith
+      positivity
+    exact mul_le_mul_of_nonneg_left (by assumption) this
+  · have : (0 : ℝ) ≤ D := by linarith
+    simp only [mul_zero]
+    positivity
+
+/-- Bound on the `(ℓ, m)` block of the remainder. -/
+lemma abs_rem_block_le (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {s S r : ℝ} (hs : 0 ≤ s) (hsS : s ≤ S) (hS : 1 ≤ S) (hr0 : 0 ≤ r)
+    (a : Fin (d + 1) → ℝ) (hr : ∀ i, |a i| ≤ r) (hq : ((d : ℝ) + 1) * S * r ≤ 1 / 2)
+    (ℓ m : ℕ) :
+    |gbinom s ℓ * gbinom s m * ∑ β ∈ univ.piAntidiag ℓ, ∑ γ ∈ univ.piAntidiag m,
+        (if IsMain n β γ then 0 else offTerm n a β γ)| ≤
+      2 * |gbinom s (∑ i, cplus n i) * gbinom s (∑ i, cminus n i)| * |mpow a (cabs n)| *
+        (((d : ℝ) + 1) ^ (∑ i, cabs n i) * (((d : ℝ) + 1) * S * r) * 2 ^ (∑ i, cabs n i + 1)) *
+        ((1 / 2) ^ ℓ * (1 / 2) ^ m) := by
+  set C := 2 * |gbinom s (∑ i, cplus n i) * gbinom s (∑ i, cminus n i)| * |mpow a (cabs n)|
+  have hC : 0 ≤ C := by positivity
+  set g : ℝ := if ∑ i, cabs n i < ℓ + m then (S * r) ^ (ℓ + m - ∑ i, cabs n i) else 0
+  have hg : 0 ≤ g := by
+    simp only [g]; split_ifs
+    · exact pow_nonneg (mul_nonneg (by linarith) hr0) _
+    · exact le_refl 0
+  have hterm : ∀ β ∈ univ.piAntidiag ℓ, ∀ γ ∈ univ.piAntidiag m,
+      |gbinom s ℓ * gbinom s m * (if IsMain n β γ then 0 else offTerm n a β γ)| ≤
+        mult β * mult γ * (C * g) := by
+    intro β hβ γ hγ
+    rw [mem_piAntidiag_univ] at hβ hγ
+    split_ifs with hm
+    · rw [mul_zero, abs_zero]
+      have := mult_nonneg β; have := mult_nonneg γ; positivity
+    · have := abs_pair_le n hΔ hs hsS hS hr0 a hr β γ hm
+      rw [hβ, hγ] at this
+      refine this.trans (le_of_eq ?_)
+      simp only [C, g]
+  calc |gbinom s ℓ * gbinom s m * ∑ β ∈ univ.piAntidiag ℓ, ∑ γ ∈ univ.piAntidiag m,
+        (if IsMain n β γ then 0 else offTerm n a β γ)|
+      = |∑ β ∈ univ.piAntidiag ℓ, ∑ γ ∈ univ.piAntidiag m,
+          gbinom s ℓ * gbinom s m * (if IsMain n β γ then 0 else offTerm n a β γ)| := by
+        simp_rw [mul_sum]
+    _ ≤ ∑ β ∈ univ.piAntidiag ℓ, ∑ γ ∈ univ.piAntidiag m, mult β * mult γ * (C * g) := by
+        refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun β hβ => ?_)
+        exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun γ hγ => hterm β hβ γ hγ)
+    _ = (((d : ℝ) + 1) ^ (ℓ + m) * g) * C := by
+        simp_rw [mul_assoc, ← mul_sum, ← sum_mul, sum_mult, Fintype.card_fin]
+        push_cast
+        ring
+    _ ≤ (((d : ℝ) + 1) ^ (∑ i, cabs n i) * (((d : ℝ) + 1) * S * r) * 2 ^ (∑ i, cabs n i + 1) *
+          ((1 / 2) ^ ℓ * (1 / 2) ^ m)) * C := by
+        exact mul_le_mul_of_nonneg_right
+          (geom_le (by linarith [(Nat.cast_nonneg d : (0 : ℝ) ≤ d)]) (by linarith) hr0 hq
+            (∑ i, cabs n i) ℓ m) hC
+    _ = _ := by simp only [C]; ring
+
+lemma hasSum_half_half :
+    HasSum (fun lm : ℕ × ℕ => ((1 / 2 : ℝ) ^ lm.1 * (1 / 2) ^ lm.2)) 4 := by
+  have h := hasSum_geometric_two
+  have hs : Summable fun n : ℕ => ‖(1 / 2 : ℝ) ^ n‖ := by
+    simpa [Real.norm_eq_abs, abs_of_nonneg] using h.summable
+  have := h.mul h (summable_mul_of_summable_norm hs hs)
+  norm_num at this ⊢
+  exact this
+
+/-- **Uniform remainder bound for Proposition 4.1.** For `0 ≤ p/2 ≤ S`, `1 ≤ S`,
+`|a_i| ≤ r` and `(d+1) S r ≤ 1/2`,
+`|(J(a) - J(|a|)) - main| ≤ 2^{|c|+4} (d+1)^{|c|} ((d+1) S r) |binom(p/2,|c_+|) binom(p/2,|c_-|)|
+|a^{c_-+c_+}|`. The constant does not depend on `p` beyond `S`. -/
+theorem abs_diff_sub_main_le (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {p S r : ℝ} (hp : 0 ≤ p) (hpS : p / 2 ≤ S) (hS : 1 ≤ S) (hr0 : 0 ≤ r)
+    (a : Fin (d + 1) → ℝ) (hr : ∀ i, |a i| ≤ r) (hq : ((d : ℝ) + 1) * S * r ≤ 1 / 2) :
+    |J p n a - J p n (absv a) - mainTerm p n a| ≤
+      2 ^ (∑ i, cabs n i + 4) * ((d : ℝ) + 1) ^ (∑ i, cabs n i) * (((d : ℝ) + 1) * S * r) *
+        |gbinom (p / 2) (∑ i, cplus n i) * gbinom (p / 2) (∑ i, cminus n i)| *
+        |mpow a (cabs n)| := by
+  have hd : (0 : ℝ) ≤ d := Nat.cast_nonneg d
+  have ha : ∑ i, |a i| < 1 := by
+    calc ∑ i, |a i| ≤ ∑ _i : Fin (d + 1), r := sum_le_sum fun i _ => hr i
+      _ = ((d : ℝ) + 1) * r := by simp
+      _ ≤ ((d : ℝ) + 1) * S * r := by
+          have h := mul_le_mul_of_nonneg_left hS (by positivity : (0 : ℝ) ≤ ((d : ℝ) + 1) * r)
+          linarith [h]
+      _ < 1 := by linarith
+  have hD := hasSum_diff p n a ha
+  have hM := hasSum_main p n hΔ a
+  have hR : HasSum (fun lm : ℕ × ℕ => gbinom (p / 2) lm.1 * gbinom (p / 2) lm.2 *
+      ∑ β ∈ univ.piAntidiag lm.1, ∑ γ ∈ univ.piAntidiag lm.2,
+        (if IsMain n β γ then 0 else offTerm n a β γ))
+      (J p n a - J p n (absv a) - mainTerm p n a) := by
+    convert hD.sub hM using 1
+    funext lm
+    rw [← mul_sub, ← sum_sub_distrib]
+    congr 1
+    refine sum_congr rfl fun β _ => ?_
+    rw [← sum_sub_distrib]
+    refine sum_congr rfl fun γ _ => ?_
+    split_ifs <;> ring
+  set C := 2 * |gbinom (p / 2) (∑ i, cplus n i) * gbinom (p / 2) (∑ i, cminus n i)| *
+      |mpow a (cabs n)| * (((d : ℝ) + 1) ^ (∑ i, cabs n i) * (((d : ℝ) + 1) * S * r) *
+        2 ^ (∑ i, cabs n i + 1))
+  have hB : HasSum (fun lm : ℕ × ℕ => C * ((1 / 2 : ℝ) ^ lm.1 * (1 / 2) ^ lm.2)) (C * 4) :=
+    hasSum_half_half.mul_left C
+  have hb := fun lm : ℕ × ℕ =>
+    abs_rem_block_le n hΔ (by linarith : 0 ≤ p / 2) hpS hS hr0 a hr hq lm.1 lm.2
+  have h1 := hasSum_le (fun lm => le_of_abs_le (hb lm)) hR hB
+  have h2 := hasSum_le (fun lm => neg_le_of_abs_le (hb lm)) hB.neg hR
+  rw [abs_le]
+  constructor
+  · calc -(2 ^ (∑ i, cabs n i + 4) * ((d : ℝ) + 1) ^ (∑ i, cabs n i) *
+          (((d : ℝ) + 1) * S * r) *
+          |gbinom (p / 2) (∑ i, cplus n i) * gbinom (p / 2) (∑ i, cminus n i)| *
+          |mpow a (cabs n)|) = -(C * 4) := by simp only [C]; ring
+      _ ≤ _ := h2
+  · calc _ ≤ C * 4 := h1
+      _ = _ := by simp only [C]; ring
+
+end Prop41Bound
+
+end Auto
+
+namespace Auto
+
+section Violation
+
+variable {d : ℕ}
+
+lemma J_nonneg {ι : Type*} [Fintype ι] (p : ℝ) (ν : ι → Fin d → ℤ) (b : ι → ℝ) :
+    0 ≤ J p ν b :=
+  integral_nonneg fun _ => by positivity
+
+/-- `J_p(b)` is the `p`-th power of the `L^p([0,1]^d)` norm of `1 + ∑ b_i e(ν_i · x)`. -/
+lemma eLpNorm_eq_J {ι : Type*} [Fintype ι] [DecidableEq ι] {p : ℝ} (hp : 0 < p) (ν : ι → Fin d → ℤ)
+    (b : ι → ℝ) :
+    eLpNorm (fun x => 1 + trig ν b x) (ENNReal.ofReal p) (cube d) =
+      ENNReal.ofReal (J p ν b ^ (1 / p)) :=
+  eLpNorm_cube_eq hp (by fun_prop)
+
+/-- **Proposition 4.1** (`prop_summary`). If `det(ñ_0, …, ñ_d) ≠ 0`, the vector
+`c ∈ ℤ^{d+1} \ {0}` with `gcd(c_0, …, c_d) = 1`, `c = c_+ - c_-`, satisfies: for every `p > 0`
+and real `a` with `|a|` small,
+`‖1 + ∑ a_i e(n_i·x)‖_p^p - ‖1 + ∑ |a_i| e(n_i·x)‖_p^p
+  = -2 binom(p/2,|c_-|) binom(p/2,|c_+|) binom(|c_-|;c_-) binom(|c_+|;c_+)
+      (|a^{c_-+c_+}| - a^{c_-+c_+}) + o(|a^{c_-+c_+}|)`.
+Here `‖·‖_p^p` is `J p n` (see `eLpNorm_eq_J`), the main term is `mainTerm p n a`, and the
+`o(|a^{c_-+c_+}|)` term is bounded by `C ‖a‖_∞ |a^{c_-+c_+}|` for `‖a‖_∞ < δ`. The hypothesis
+`p ∉ 2ℕ` of the source is not needed. -/
+theorem prop_4_1 (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) :
+    cvec n ≠ 0 ∧ univ.gcd (cvec n) = 1 ∧ (∀ i, cvec n i = (cplus n i : ℤ) - cminus n i) ∧
+      ∀ p : ℝ, 0 < p → ∃ C δ : ℝ, 0 < δ ∧ ∀ a : Fin (d + 1) → ℝ, ‖a‖ < δ →
+        |(J p n a - J p n (absv a)) - mainTerm p n a| ≤ C * ‖a‖ * |mpow a (cabs n)| := by
+  refine ⟨cvec_ne_zero n hΔ, gcd_cvec n, cvec_eq_sub n, fun p hp => ?_⟩
+  set S := max 1 (p / 2)
+  have hS : 1 ≤ S := le_max_left _ _
+  have hpS : p / 2 ≤ S := le_max_right _ _
+  have hd : (0 : ℝ) ≤ d := Nat.cast_nonneg d
+  set K := ∑ i, cabs n i
+  refine ⟨2 ^ (K + 4) * ((d : ℝ) + 1) ^ K * (((d : ℝ) + 1) * S) *
+      |gbinom (p / 2) (∑ i, cplus n i) * gbinom (p / 2) (∑ i, cminus n i)|,
+    1 / (2 * (((d : ℝ) + 1) * S)), by positivity, fun a ha => ?_⟩
+  have hr : ∀ i, |a i| ≤ ‖a‖ := fun i => by
+    rw [← Real.norm_eq_abs]; exact norm_le_pi_norm a i
+  have hq : ((d : ℝ) + 1) * S * ‖a‖ ≤ 1 / 2 := by
+    have hpos : 0 < ((d : ℝ) + 1) * S := by positivity
+    rw [lt_div_iff₀ (by positivity)] at ha
+    nlinarith
+  have := abs_diff_sub_main_le n hΔ hp.le hpS hS (norm_nonneg a) a hr hq
+  refine this.trans (le_of_eq ?_)
+  ring
+
+/-! ### The choice of `a` in (4.10) -/
+
+lemma cabs_eq_natAbs (n : Fin (d + 1) → Fin d → ℤ) (i : Fin (d + 1)) :
+    cabs n i = (cvec n i).natAbs := by
+  simp only [cabs, Pi.add_apply, cplus, cminus]
+  omega
+
+/-- §4, after (4.10): since `gcd(c) = 1`, some `c_i` is odd. -/
+lemma exists_odd_cvec (n : Fin (d + 1) → Fin d → ℤ) : ∃ i, Odd (cvec n i) := by
+  by_contra h
+  push Not at h
+  have h2 : (2 : ℤ) ∣ univ.gcd (cvec n) :=
+    Finset.dvd_gcd fun i _ => even_iff_two_dvd.mp (Int.not_odd_iff_even.mp (h i))
+  rw [gcd_cvec] at h2
+  norm_num at h2
+
+/-- The sign vector: `-t` at `i₀`, `t` elsewhere. -/
+def signVec (i₀ : Fin (d + 1)) (t : ℝ) : Fin (d + 1) → ℝ := fun i => if i = i₀ then -t else t
+
+lemma abs_signVec (i₀ : Fin (d + 1)) {t : ℝ} (ht : 0 ≤ t) (i : Fin (d + 1)) :
+    |signVec i₀ t i| = t := by
+  unfold signVec; split_ifs <;> simp [abs_of_nonneg ht]
+
+/-- (4.10): with `a_{i₀} < 0` for an index with `c_{i₀}` odd and `a_i > 0` otherwise,
+`a^{c_-+c_+} < 0`, i.e. `|a^{c_-+c_+}| - a^{c_-+c_+} = 2|a^{c_-+c_+}| > 0`. -/
+lemma mpow_signVec_neg (n : Fin (d + 1) → Fin d → ℤ) {i₀ : Fin (d + 1)}
+    (hodd : Odd (cvec n i₀)) {t : ℝ} (ht : 0 < t) : mpow (signVec i₀ t) (cabs n) < 0 := by
+  rw [mpow, Fintype.prod_eq_mul_prod_compl i₀]
+  have hodd' : Odd (cabs n i₀) := by rw [cabs_eq_natAbs]; exact Int.natAbs_odd.mpr hodd
+  have h1 : signVec i₀ t i₀ ^ cabs n i₀ = -(t ^ cabs n i₀) := by
+    simp only [signVec]; exact hodd'.neg_pow t
+  have h2 : 0 < ∏ i ∈ {i₀}ᶜ, signVec i₀ t i ^ cabs n i := by
+    refine prod_pos fun i hi => ?_
+    have : i ≠ i₀ := by simpa using hi
+    simp only [signVec, ite_eq_right this]
+    positivity
+  rw [h1]
+  have : 0 < t ^ cabs n i₀ := by positivity
+  nlinarith
+
+/-! ### The sign conditions (4.11), (4.12) -/
+
+/-- Criterion (i) of §4: if `M - 2 < s < M - 1` and `m < M`, then `binom(s, M) < 0` and
+`binom(s, m) > 0` (exactly one factor of `binom(s, M)` is negative). -/
+lemma gbinom_crit_i {s : ℝ} {M m : ℕ} (hmM : m < M) (h1 : (M : ℝ) - 2 < s)
+    (h2 : s < (M : ℝ) - 1) : gbinom s M < 0 ∧ 0 < gbinom s m := by
+  obtain ⟨M', rfl⟩ : ∃ M', M = M' + 1 := ⟨M - 1, by omega⟩
+  push_cast at h1 h2
+  constructor
+  · rw [gbinom_eq_prod, prod_range_succ]
+    refine div_neg_of_neg_of_pos ?_ (by positivity)
+    refine mul_neg_of_pos_of_neg (prod_pos fun l hl => ?_) (by linarith)
+    have : (l : ℝ) + 1 ≤ M' := by exact_mod_cast (mem_range.mp hl)
+    linarith
+  · rw [gbinom_eq_prod]
+    refine div_pos (prod_pos fun l hl => ?_) (by positivity)
+    have : (l : ℝ) + 1 ≤ M' := by
+      have := mem_range.mp hl
+      exact_mod_cast (show l + 1 ≤ M' by omega)
+    linarith
+
+/-- Criterion (ii) of §4: if `s > 0` is not an integer, `P, Q > s`, and `P + Q` is odd, then
+`binom(s, P) binom(s, Q) < 0`. -/
+lemma gbinom_crit_ii {s : ℝ} (hs : 0 < s) (hsZ : ∀ k : ℕ, s ≠ k) {P Q : ℕ} (hP : s < P)
+    (hQ : s < Q) (hodd : Odd (P + Q)) : gbinom s P * gbinom s Q < 0 := by
+  have hP' : ⌈s⌉₊ ≤ P := Nat.ceil_le.mpr hP.le
+  have hQ' : ⌈s⌉₊ ≤ Q := Nat.ceil_le.mpr hQ.le
+  have h1 := gbinom_sign hs hsZ P
+  have h2 := gbinom_sign hs hsZ Q
+  have h3 := mul_pos h1 h2
+  have : (-1 : ℝ) ^ (P - ⌈s⌉₊) * (-1) ^ (Q - ⌈s⌉₊) = -1 := by
+    rw [← pow_add]
+    have : Odd (P - ⌈s⌉₊ + (Q - ⌈s⌉₊)) := by
+      obtain ⟨k, hk⟩ := hodd
+      exact ⟨k - ⌈s⌉₊, by omega⟩
+    exact this.neg_one_pow
+  have e : (-1) ^ (P - ⌈s⌉₊) * gbinom s P * ((-1) ^ (Q - ⌈s⌉₊) * gbinom s Q) =
+      -(gbinom s P * gbinom s Q) := by
+    linear_combination (gbinom s P * gbinom s Q) * this
+  rw [e] at h3
+  linarith
+
+/-! ### The violation lemma -/
+
+lemma mult_pos {ι : Type*} [Fintype ι] (β : ι → ℕ) : 0 < mult β := by
+  unfold mult; exact_mod_cast Nat.multinomial_pos _ _
+
+/-- The end of §§5–7 in uniform form: given `n_0, …, n_d` with `det(ñ_0,…,ñ_d) ≠ 0` and a
+bound `S ≥ 1`, there is one real `a` such that `J_p(a) > J_p(|a|)` for every `p ∈ (0, 2S]`
+with `binom(p/2,|c_+|) binom(p/2,|c_-|) < 0`. -/
+theorem exists_violation (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) {S : ℝ}
+    (hS : 1 ≤ S) :
+    ∃ a : Fin (d + 1) → ℝ, ∀ p : ℝ, 0 < p → p / 2 ≤ S →
+      gbinom (p / 2) (∑ i, cplus n i) * gbinom (p / 2) (∑ i, cminus n i) < 0 →
+        J p n (absv a) < J p n a := by
+  obtain ⟨i₀, hodd⟩ := exists_odd_cvec n
+  set K := ∑ i, cabs n i
+  set M := mult (cplus n) * mult (cminus n)
+  have hM : 0 < M := mul_pos (mult_pos _) (mult_pos _)
+  set A : ℝ := 2 ^ (K + 4) * ((d : ℝ) + 1) ^ K
+  have hA : 0 < A := by positivity
+  have hd : (0 : ℝ) ≤ d := Nat.cast_nonneg d
+  have hDS : 0 < ((d : ℝ) + 1) * S := by positivity
+  set t := min (1 / (2 * (((d : ℝ) + 1) * S))) (M / (2 * A * (((d : ℝ) + 1) * S)))
+  have ht : 0 < t := lt_min (by positivity) (by positivity)
+  refine ⟨signVec i₀ t, fun p hp hpS hneg => ?_⟩
+  set a := signVec i₀ t
+  have hr : ∀ i, |a i| ≤ t := fun i => (abs_signVec i₀ ht.le i).le
+  have hq : ((d : ℝ) + 1) * S * t ≤ 1 / 2 := by
+    have := min_le_left (1 / (2 * (((d : ℝ) + 1) * S))) (M / (2 * A * (((d : ℝ) + 1) * S)))
+    rw [le_div_iff₀ (by positivity)] at this
+    nlinarith
+  have hAq : A * (((d : ℝ) + 1) * S * t) ≤ M / 2 := by
+    have := min_le_right (1 / (2 * (((d : ℝ) + 1) * S))) (M / (2 * A * (((d : ℝ) + 1) * S)))
+    rw [le_div_iff₀ (by positivity)] at this
+    nlinarith
+  have hbound := abs_diff_sub_main_le n hΔ hp.le hpS hS ht.le a hr hq
+  set x := mpow a (cabs n)
+  have hx : x < 0 := mpow_signVec_neg n hodd ht
+  set κ := gbinom (p / 2) (∑ i, cplus n i) * gbinom (p / 2) (∑ i, cminus n i)
+  have hmain : mainTerm p n a = 4 * M * |κ| * |x| := by
+    rw [mainTerm, abs_of_neg hx, abs_of_neg hneg]
+    simp only [M, κ]
+    ring
+  have hκx : 0 < |κ| * |x| := mul_pos (abs_pos.mpr hneg.ne) (abs_pos.mpr hx.ne)
+  have h1 : A * (((d : ℝ) + 1) * S * t) * |κ| * |x| ≤ M / 2 * (|κ| * |x|) := by
+    have := mul_le_mul_of_nonneg_right hAq hκx.le
+    linarith
+  have h2 := (abs_le.mp hbound).1
+  rw [hmain] at h2
+  have : 0 < J p n a - J p n (absv a) := by
+    simp only [A] at h1
+    nlinarith
+  linarith
+
+end Violation
+
+end Auto
+
+namespace Auto
+
+/-! ## §2.1 Affine independence -/
+
+section AffineIndependence
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- `ñ = (1, n) ∈ ℤ^{d+1}` (§1.3). -/
+def tilde (n : Fin d → ℤ) : Fin (d + 1) → ℤ := Fin.cons 1 n
+
+lemma tildeMat_apply (n : Fin (d + 1) → Fin d → ℤ) (i j : Fin (d + 1)) :
+    tildeMat n i j = tilde (n j) i := by
+  refine Fin.cases ?_ (fun k => ?_) i
+  · simp [tildeMat, augMat, tilde]
+  · simp [tildeMat, augMat, tilde, nmat]
+
+/-- `∑ g_i ñ_i = 0` iff `∑ g_i = 0` and `∑ g_i n_i = 0`. -/
+lemma sum_smul_tilde_eq_zero_iff {ι : Type*} (s : Finset ι) (g : ι → ℤ) (p : ι → Fin d → ℤ) :
+    ∑ i ∈ s, g i • tilde (p i) = 0 ↔ ∑ i ∈ s, g i = 0 ∧ ∑ i ∈ s, g i • p i = 0 := by
+  constructor
+  · intro h
+    refine ⟨?_, ?_⟩
+    · have := congr_fun h 0
+      simpa [tilde, Finset.sum_apply] using this
+    · funext k
+      have := congr_fun h k.succ
+      simpa [tilde, Finset.sum_apply] using this
+  · rintro ⟨h1, h2⟩
+    funext i
+    refine Fin.cases ?_ (fun k => ?_) i
+    · simpa [tilde, Finset.sum_apply] using h1
+    · have := congr_fun h2 k
+      simpa [tilde, Finset.sum_apply] using this
+
+/-- §2.1: a family of points of `ℤ^d` is affinely independent iff the vectors `ñ = (1, n)`
+are linearly independent in `ℤ^{d+1}`. -/
+theorem affineIndependent_iff_linearIndependent_tilde {ι : Type*} (p : ι → Fin d → ℤ) :
+    AffineIndependent ℤ p ↔ LinearIndependent ℤ (fun i => tilde (p i)) := by
+  rw [affineIndependent_iff, linearIndependent_iff']
+  constructor
+  · intro h s g hg i hi
+    rw [sum_smul_tilde_eq_zero_iff] at hg
+    exact h s g hg.1 hg.2 i hi
+  · intro h s w hw hv i hi
+    refine h s w ?_ i hi
+    rw [sum_smul_tilde_eq_zero_iff]
+    exact ⟨hw, hv⟩
+
+/-- (2.1), first part: `d + 1` points `n_0, …, n_d ∈ ℤ^d` are affinely independent iff
+`det(ñ_0, …, ñ_d) ≠ 0`. -/
+theorem affineIndependent_iff_det_ne_zero (n : Fin (d + 1) → Fin d → ℤ) :
+    AffineIndependent ℤ n ↔ (tildeMat n).det ≠ 0 := by
+  rw [affineIndependent_iff_linearIndependent_tilde, Fintype.linearIndependent_iff,
+    Ne, ← exists_mulVec_eq_zero_iff]
+  have key : ∀ g : Fin (d + 1) → ℤ, ∑ i, g i • tilde (n i) = tildeMat n *ᵥ g := by
+    intro g; funext r
+    simp [mulVec, dotProduct, tildeMat_apply, Finset.sum_apply, mul_comm]
+  simp_rw [key]
+  constructor
+  · rintro h ⟨v, hv, hMv⟩
+    exact hv (funext (h v hMv))
+  · intro h g hg i
+    by_contra hgi
+    exact h ⟨g, fun h0 => hgi (by simp [h0]), hg⟩
+
+/-- (2.1), second part: `det(ñ_0, …, ñ_d) = det(n_1 - n_0, …, n_d - n_0)`. -/
+theorem det_tildeMat_eq (n : Fin (d + 1) → Fin d → ℤ) :
+    (tildeMat n).det = (Matrix.of fun k j : Fin d => n j.succ k - n 0 k).det := by
+  -- subtract the first column from all other columns
+  set M := tildeMat n
+  set E : Matrix (Fin (d + 1)) (Fin (d + 1)) ℤ :=
+    Matrix.of fun i j => if i = j then 1 else if i = 0 then -1 else 0
+  have hE : E.det = 1 := by
+    rw [Matrix.det_of_isUpperTriangular]
+    · simp [E]
+    · intro i j hij
+      have h1 : i ≠ j := fun h => by subst h; exact lt_irrefl _ hij
+      have h2 : i ≠ 0 := fun h => by subst h; exact Fin.not_lt_zero _ hij
+      simp [E, h1, h2]
+  have hME : ∀ i j, (M * E) i j = if j = 0 then M i 0 else M i j - M i 0 := by
+    intro i j
+    simp only [mul_apply, E, of_apply]
+    refine Fin.cases ?_ (fun j => ?_) j
+    · simp [Fin.sum_univ_succ, Fin.succ_ne_zero]
+    · simp [Fin.sum_univ_succ, Fin.succ_ne_zero, (Fin.succ_ne_zero j).symm]
+      ring
+  have hdet : (M * E).det = M.det := by rw [det_mul, hE, mul_one]
+  rw [← hdet, det_succ_row_zero, Fin.sum_univ_succ]
+  have hrow0 : ∀ j : Fin d, (M * E) 0 j.succ = 0 := by
+    intro j
+    rw [hME, ite_eq_right (Fin.succ_ne_zero j)]
+    simp [M, tildeMat_apply, tilde]
+  simp only [hrow0, mul_zero, zero_mul, sum_const_zero, add_zero]
+  rw [hME, ite_eq_left rfl]
+  simp only [Fin.val_zero, pow_zero, one_mul, M, tildeMat_apply, tilde, Fin.cons_zero]
+  congr 1
+  ext k j
+  simp only [submatrix_apply, Fin.succAbove_zero, of_apply]
+  rw [hME, ite_eq_right (Fin.succ_ne_zero j)]
+  simp [M, tildeMat_apply, tilde]
+
+end AffineIndependence
+
+end Auto
+
+namespace Auto
+
+/-! ## §2.1 Affine dimension -/
+
+section AffineDimension
+
+variable {d : ℕ}
+
+/-- The affine dimension of `Γ ⊆ ℤ^d` (§2.1): the rank of the lattice generated by `Γ - n_0`
+(`n_0 ∈ Γ`), i.e. of the `ℤ`-span of all differences of points of `Γ`. -/
+def affDim (Γ : Set (Fin d → ℤ)) : ℕ := Module.finrank ℤ (vectorSpan ℤ Γ)
+
+/-- For `n_0 ∈ Γ`, the lattice generated by `Γ - n_0` is `vectorSpan ℤ Γ`. -/
+lemma vectorSpan_eq_span_sub (Γ : Set (Fin d → ℤ)) {n₀ : Fin d → ℤ} (h : n₀ ∈ Γ) :
+    vectorSpan ℤ Γ = Submodule.span ℤ ((· - n₀) '' Γ) :=
+  vectorSpan_eq_span_vsub_set_right ℤ h
+
+/-- The coordinatewise inclusion `ℤ^d → ℚ^d`. -/
+def castQ : (Fin d → ℤ) →ₗ[ℤ] (Fin d → ℚ) where
+  toFun n i := n i
+  map_add' _ _ := by funext; simp
+  map_smul' _ _ := by funext; simp
+
+lemma castQ_apply (n : Fin d → ℤ) (i : Fin d) : castQ n i = (n i : ℚ) := rfl
+
+lemma castQ_injective : Function.Injective (castQ (d := d)) := by
+  intro m n h
+  funext i
+  have := congr_fun h i
+  simpa [castQ_apply] using this
+
+lemma ker_castQ : LinearMap.ker (castQ (d := d)) = ⊥ :=
+  LinearMap.ker_eq_bot.mpr castQ_injective
+
+lemma linearIndependent_castQ_iff {ι : Type*} (v : ι → Fin d → ℤ) :
+    LinearIndependent ℤ v ↔ LinearIndependent ℚ (castQ ∘ v) := by
+  rw [← LinearIndependent.iff_fractionRing ℤ ℚ, LinearMap.linearIndependent_iff castQ ker_castQ]
+
+lemma affineIndependent_castQ_iff {ι : Type*} (p : ι → Fin d → ℤ) :
+    AffineIndependent ℤ p ↔ AffineIndependent ℚ (castQ ∘ p) := by
+  rcases isEmpty_or_nonempty ι with hι | ⟨⟨i₁⟩⟩
+  · exact ⟨fun _ => affineIndependent_of_subsingleton ℚ _,
+      fun _ => affineIndependent_of_subsingleton ℤ _⟩
+  rw [affineIndependent_iff_linearIndependent_vsub ℤ p i₁,
+    affineIndependent_iff_linearIndependent_vsub ℚ _ i₁, linearIndependent_castQ_iff]
+  simp only [vsub_eq_sub, Function.comp_def, map_sub]
+
+lemma span_castQ_image_span (V : Set (Fin d → ℤ)) :
+    castQ '' (Submodule.span ℤ V : Set (Fin d → ℤ)) ⊆ Submodule.span ℚ (castQ '' V) := by
+  rintro _ ⟨v, hv, rfl⟩
+  have : Submodule.span ℤ V ≤
+      ((Submodule.span ℚ (castQ '' V)).restrictScalars ℤ).comap castQ := by
+    rw [Submodule.span_le]
+    intro x hx
+    exact Submodule.subset_span ⟨x, hx, rfl⟩
+  exact this hv
+
+/-- The rank of a lattice equals the dimension of its `ℚ`-span. -/
+lemma finrank_span_castQ (V : Set (Fin d → ℤ)) :
+    Module.finrank ℤ (Submodule.span ℤ V) = Module.finrank ℚ (Submodule.span ℚ (castQ '' V)) := by
+  set L := Submodule.span ℤ V
+  obtain ⟨k, b⟩ := Submodule.basisOfPid (Pi.basisFun ℤ (Fin d)) L
+  rw [Module.finrank_eq_card_basis b, Fintype.card_fin]
+  set w : Fin k → Fin d → ℚ := fun i => castQ (b i : Fin d → ℤ)
+  have hw : LinearIndependent ℚ w := by
+    have h1 : LinearIndependent ℤ (fun i => (b i : Fin d → ℤ)) :=
+      b.linearIndependent.map' L.subtype (Submodule.ker_subtype L)
+    exact (linearIndependent_castQ_iff _).mp h1
+  have hspan : Submodule.span ℚ (Set.range w) = Submodule.span ℚ (castQ '' V) := by
+    apply le_antisymm
+    · rw [Submodule.span_le]
+      rintro _ ⟨i, rfl⟩
+      exact span_castQ_image_span V ⟨_, (b i).2, rfl⟩
+    · rw [Submodule.span_le]
+      rintro _ ⟨v, hv, rfl⟩
+      have hvL : v ∈ L := Submodule.subset_span hv
+      have := b.sum_repr ⟨v, hvL⟩
+      have hv' : v = ∑ i, (b.repr ⟨v, hvL⟩ i) • (b i : Fin d → ℤ) := by
+        have h := congr_arg Subtype.val this
+        rw [Submodule.coe_sum] at h
+        simp only [Submodule.coe_smul] at h
+        exact h.symm
+      rw [hv', map_sum]
+      refine Submodule.sum_mem _ fun i _ => ?_
+      rw [map_zsmul]
+      exact Submodule.smul_of_tower_mem _ _ (Submodule.subset_span ⟨i, rfl⟩)
+  rw [← hspan, finrank_span_eq_card hw, Fintype.card_fin]
+
+lemma castQ_image_vsub (Γ : Set (Fin d → ℤ)) :
+    castQ '' (Γ -ᵥ Γ) = (castQ '' Γ) -ᵥ (castQ '' Γ) := by
+  ext x
+  simp only [Set.mem_image, Set.mem_vsub, vsub_eq_sub]
+  constructor
+  · rintro ⟨_, ⟨a, ha, b, hb, rfl⟩, rfl⟩
+    exact ⟨castQ a, ⟨a, ha, rfl⟩, castQ b, ⟨b, hb, rfl⟩, (map_sub castQ a b).symm⟩
+  · rintro ⟨_, ⟨a, ha, rfl⟩, _, ⟨b, hb, rfl⟩, rfl⟩
+    exact ⟨a - b, ⟨a, ha, b, hb, rfl⟩, map_sub castQ a b⟩
+
+/-- The affine dimension equals the dimension of the `ℚ`-affine span. -/
+lemma affDim_eq (Γ : Set (Fin d → ℤ)) :
+    affDim Γ = Module.finrank ℚ (vectorSpan ℚ (castQ '' Γ)) := by
+  rw [affDim, vectorSpan_def, vectorSpan_def, finrank_span_castQ, castQ_image_vsub]
+
+/-- The affine dimension of a subset of `ℤ^d` is at most `d`. -/
+lemma affDim_le (Γ : Set (Fin d → ℤ)) : affDim Γ ≤ d := by
+  rw [affDim_eq]
+  exact (Submodule.finrank_le _).trans (by simp)
+
+lemma affDim_mono {Γ Γ' : Set (Fin d → ℤ)} (h : Γ ⊆ Γ') : affDim Γ ≤ affDim Γ' := by
+  rw [affDim_eq, affDim_eq]
+  exact Submodule.finrank_mono (vectorSpan_mono ℚ (Set.image_mono h))
+
+/-- An affinely independent family of `k + 1` points of `Γ` forces `k ≤ affDim Γ`. -/
+lemma le_affDim_of_affineIndependent {Γ : Set (Fin d → ℤ)} {k : ℕ} {p : Fin (k + 1) → Fin d → ℤ}
+    (hp : AffineIndependent ℤ p) (hpΓ : ∀ i, p i ∈ Γ) : k ≤ affDim Γ := by
+  rw [affDim_eq]
+  have h := ((affineIndependent_castQ_iff p).mp hp).finrank_vectorSpan (n := k) (by simp)
+  rw [← h]
+  refine Submodule.finrank_mono (vectorSpan_mono ℚ ?_)
+  rintro _ ⟨i, rfl⟩
+  exact ⟨p i, hpΓ i, rfl⟩
+
+/-- §2.1: a nonempty `Γ` of affine dimension `d'` contains `d' + 1` affinely independent
+points (a maximal affinely independent subset has `d' + 1` elements). -/
+lemma exists_affineIndependent_of_affDim {Γ : Set (Fin d → ℤ)} (hΓ : Γ.Nonempty) :
+    ∃ p : Fin (affDim Γ + 1) → Fin d → ℤ, AffineIndependent ℤ p ∧ ∀ i, p i ∈ Γ := by
+  obtain ⟨t, htΓ, hspan, hind⟩ := exists_affineIndependent ℚ (Fin d → ℚ) (castQ '' Γ)
+  have hfin : t.Finite := (finiteDimensional_iff_setFinite ℚ hind).mp inferInstance
+  have : Fintype t := hfin.fintype
+  have hvs : vectorSpan ℚ t = vectorSpan ℚ (castQ '' Γ) := by
+    rw [← direction_affineSpan, hspan, direction_affineSpan]
+  have htne : t.Nonempty := by
+    by_contra h
+    rw [Set.not_nonempty_iff_eq_empty] at h
+    rw [h, AffineSubspace.span_empty, eq_comm, affineSpan_eq_bot] at hspan
+    exact (hΓ.image castQ).ne_empty hspan
+  obtain ⟨m, hm⟩ : ∃ m, Fintype.card t = m + 1 :=
+    ⟨Fintype.card t - 1, by have := htne.to_subtype; have := Fintype.card_pos (α := t); omega⟩
+  have hrank := hind.finrank_vectorSpan hm
+  rw [Subtype.range_coe, hvs, ← affDim_eq] at hrank
+  subst hrank
+  let e : Fin (affDim Γ + 1) ≃ t := (Fintype.equivFinOfCardEq hm).symm
+  have hpre : ∀ y : t, ∃ x ∈ Γ, castQ x = y := fun y => htΓ y.2
+  choose pre hpreΓ hpreEq using hpre
+  refine ⟨fun i => pre (e i), ?_, fun i => hpreΓ _⟩
+  rw [affineIndependent_castQ_iff]
+  have : (castQ ∘ fun i => pre (e i)) = ((↑) : t → Fin d → ℚ) ∘ e := by
+    funext i; simp [hpreEq]
+  rw [this]
+  exact hind.comp_embedding e.toEmbedding
+
+end AffineDimension
+
+end Auto
+
+namespace Auto
+
+section AffineDimension2
+
+variable {d : ℕ}
+
+/-- An affinely independent `Γ ⊆ ℤ^d` (over `ℤ`) is finite with `affDim Γ + 1` elements. -/
+lemma encard_of_affineIndependent {Γ : Set (Fin d → ℤ)} (hΓ : Γ.Nonempty)
+    (h : AffineIndependent ℤ ((↑) : Γ → Fin d → ℤ)) : Γ.encard = affDim Γ + 1 := by
+  have hQ := (affineIndependent_castQ_iff _).mp h
+  have hfin : Γ.Finite := (finiteDimensional_iff_setFinite ℚ hQ).mp inferInstance
+  have : Fintype Γ := hfin.fintype
+  have : Nonempty Γ := hΓ.to_subtype
+  obtain ⟨m, hm⟩ : ∃ m, Fintype.card Γ = m + 1 :=
+    ⟨Fintype.card Γ - 1, by have := Fintype.card_pos (α := Γ); omega⟩
+  have hr := hQ.finrank_vectorSpan hm
+  have hrange : Set.range (castQ ∘ ((↑) : Γ → Fin d → ℤ)) = castQ '' Γ := by
+    ext y; simp
+  rw [hrange, ← affDim_eq] at hr
+  rw [Set.encard_eq_coe_toFinset_card, Set.toFinset_card, hm, hr]
+  norm_cast
+
+/-- §2.1: a nonempty `Γ ⊆ ℤ^d` is affinely independent iff its cardinality is one more than
+its affine dimension. -/
+theorem affineIndependent_iff_encard {Γ : Set (Fin d → ℤ)} (hΓ : Γ.Nonempty) :
+    AffineIndependent ℤ ((↑) : Γ → Fin d → ℤ) ↔ Γ.encard = affDim Γ + 1 := by
+  refine ⟨encard_of_affineIndependent hΓ, fun hcard => ?_⟩
+  obtain ⟨p, hp, hpΓ⟩ := exists_affineIndependent_of_affDim hΓ
+  have hinj := hp.injective
+  have hsub : Set.range p ⊆ Γ := by rintro _ ⟨i, rfl⟩; exact hpΓ i
+  have hfin : Γ.Finite := Set.finite_of_encard_eq_coe hcard
+  have hrange : Set.range p = Γ := by
+    refine (Set.toFinite (Set.range p)).eq_of_subset_of_encard_le hsub ?_
+    rw [hcard, ← Set.image_univ, hinj.encard_image, Set.encard_univ, ENat.card_eq_coe_fintype_card,
+      Fintype.card_fin]
+    norm_cast
+  have := hp.range
+  rw [hrange] at this
+  exact this
+
+/-- §2.1: for any maximal affinely independent subset `S` of a nonempty `Γ`,
+`|S| - 1` is the affine dimension of `Γ`. -/
+theorem encard_of_maximal {Γ S : Set (Fin d → ℤ)} (hΓ : Γ.Nonempty) (hSΓ : S ⊆ Γ)
+    (hS : AffineIndependent ℤ ((↑) : S → Fin d → ℤ))
+    (hmax : ∀ x ∈ Γ, x ∉ S → ¬ AffineIndependent ℤ ((↑) : ↥(insert x S) → Fin d → ℤ)) :
+    S.encard = affDim Γ + 1 := by
+  classical
+  -- every point of `Γ` lies in the `ℚ`-affine span of `S`
+  have hin : ∀ x ∈ Γ, castQ x ∈ affineSpan ℚ (castQ '' S) := by
+    intro x hx
+    by_cases hxS : x ∈ S
+    · exact subset_affineSpan ℚ _ ⟨x, hxS, rfl⟩
+    by_contra hnot
+    apply hmax x hx hxS
+    rw [affineIndependent_castQ_iff]
+    set f : ↥(insert x S) → Fin d → ℚ := castQ ∘ (↑)
+    set i : ↥(insert x S) := ⟨x, Set.mem_insert x S⟩
+    refine AffineIndependent.affineIndependent_of_notMem_span (i := i) ?_ ?_
+    · -- the remaining points are the points of `S`
+      have hS' := (affineIndependent_castQ_iff _).mp hS
+      let g : { y // y ≠ i } ↪ S :=
+        ⟨fun y => ⟨y.1.1, by
+          rcases y.1.2 with h | h
+          · exact absurd (Subtype.ext h) y.2
+          · exact h⟩, by
+          intro y z h
+          apply Subtype.ext; apply Subtype.ext
+          simpa using congr_arg Subtype.val h⟩
+      exact hS'.comp_embedding g
+    · have : f '' {y | y ≠ i} = castQ '' S := by
+        ext z
+        simp only [Set.mem_image, Set.mem_ofPred_eq, f, Function.comp_apply]
+        constructor
+        · rintro ⟨y, hy, rfl⟩
+          rcases y.2 with h | h
+          · exact absurd (Subtype.ext h) hy
+          · exact ⟨y.1, h, rfl⟩
+        · rintro ⟨y, hy, rfl⟩
+          refine ⟨⟨y, Set.mem_insert_of_mem x hy⟩, fun h => ?_, rfl⟩
+          have := congr_arg Subtype.val h
+          simp only [i] at this
+          exact hxS (this ▸ hy)
+      rw [this]
+      exact hnot
+  have hspan : vectorSpan ℚ (castQ '' S) = vectorSpan ℚ (castQ '' Γ) := by
+    apply le_antisymm (vectorSpan_mono ℚ (Set.image_mono hSΓ))
+    rw [← direction_affineSpan, ← direction_affineSpan]
+    refine AffineSubspace.direction_le (affineSpan_le.mpr ?_)
+    rintro _ ⟨x, hx, rfl⟩
+    exact hin x hx
+  -- `S` is nonempty
+  have hSne : S.Nonempty := by
+    by_contra h
+    rw [Set.not_nonempty_iff_eq_empty] at h
+    subst h
+    obtain ⟨x, hx⟩ := hΓ
+    apply hmax x hx (Set.notMem_empty x)
+    rw [insert_empty_eq]
+    exact affineIndependent_of_subsingleton ℤ _
+  rw [encard_of_affineIndependent hSne hS, affDim_eq, affDim_eq, hspan]
+
+end AffineDimension2
+
+end Auto
+
+namespace Auto
+
+/-! ## Proposition 2.1 -/
+
+section Prop21
+
+open Matrix
+
+variable {d : ℕ}
+
+lemma mulVec_eq_sum_col {k : ℕ} (A : Matrix (Fin d) (Fin k) ℤ) (y : Fin k → ℤ) :
+    A *ᵥ y = ∑ j, y j • A.col j := by
+  funext i
+  simp [mulVec, dotProduct, Finset.sum_apply, mul_comm]
+
+lemma injective_mulVec_iff {k : ℕ} (A : Matrix (Fin d) (Fin k) ℤ) :
+    Function.Injective A.mulVec ↔ LinearIndependent ℤ A.col := by
+  rw [Fintype.linearIndependent_iff]
+  constructor
+  · intro h g hg
+    have : A *ᵥ g = A *ᵥ 0 := by rw [mulVec_eq_sum_col, hg, mulVec_zero]
+    have := h this
+    intro i; simp [this]
+  · intro h y z hyz
+    have : A *ᵥ (y - z) = 0 := by rw [mulVec_sub, hyz, sub_self]
+    rw [mulVec_eq_sum_col] at this
+    funext i
+    exact sub_eq_zero.mp (h _ this i)
+
+/-- An integer `d × k` matrix has rank `k` iff it is injective. -/
+lemma rank_eq_iff_injective {k : ℕ} (A : Matrix (Fin d) (Fin k) ℤ) :
+    A.rank = k ↔ Function.Injective A.mulVec := by
+  rw [injective_mulVec_iff, linearIndependent_iff_card_eq_finrank_span, rank_eq_finrank_span_cols,
+    Fintype.card_fin, Set.finrank, eq_comm]
+
+lemma image_affine_vsub {k : ℕ} (A : Matrix (Fin d) (Fin k) ℤ) (n₀ : Fin d → ℤ)
+    (Γ' : Set (Fin k → ℤ)) :
+    ((fun y => n₀ + A *ᵥ y) '' Γ') -ᵥ ((fun y => n₀ + A *ᵥ y) '' Γ') =
+      A.mulVecLin '' (Γ' -ᵥ Γ') := by
+  ext x
+  simp only [Set.mem_vsub, Set.mem_image, vsub_eq_sub, mulVecLin_apply]
+  constructor
+  · rintro ⟨_, ⟨a, ha, rfl⟩, _, ⟨b, hb, rfl⟩, rfl⟩
+    exact ⟨a - b, ⟨a, ha, b, hb, rfl⟩, by rw [mulVec_sub]; abel⟩
+  · rintro ⟨_, ⟨a, ha, b, hb, rfl⟩, rfl⟩
+    exact ⟨_, ⟨a, ha, rfl⟩, _, ⟨b, hb, rfl⟩, by rw [mulVec_sub]; abel⟩
+
+/-- `affDim (n₀ + AΓ') = affDim Γ'` for injective `A`. -/
+lemma affDim_image {k : ℕ} (A : Matrix (Fin d) (Fin k) ℤ) (hA : Function.Injective A.mulVec)
+    (n₀ : Fin d → ℤ) (Γ' : Set (Fin k → ℤ)) :
+    affDim ((fun y => n₀ + A *ᵥ y) '' Γ') = affDim Γ' := by
+  rw [affDim, affDim, vectorSpan_def, vectorSpan_def, image_affine_vsub, ← Submodule.map_span]
+  exact (Submodule.equivMapOfInjective A.mulVecLin hA _).finrank_eq.symm
+
+/-- **Proposition 2.1** (`prop_affine_inv`). Let `Γ ⊆ ℤ^d` be nonempty with affine dimension
+`d'`. Then there exist `n_* ∈ Γ`, `A ∈ ℤ^{d × d'}` of rank `d'`, and `Γ' ⊆ ℤ^{d'}` of affine
+dimension `d'` with the same cardinality as `Γ`, such that `Γ = n_* + A Γ'`. -/
+theorem prop_2_1 {Γ : Set (Fin d → ℤ)} (hΓ : Γ.Nonempty) :
+    ∃ nstar ∈ Γ, ∃ A : Matrix (Fin d) (Fin (affDim Γ)) ℤ, A.rank = affDim Γ ∧
+      ∃ Γ' : Set (Fin (affDim Γ) → ℤ), affDim Γ' = affDim Γ ∧ Γ'.encard = Γ.encard ∧
+        Γ = (fun n' => nstar + A *ᵥ n') '' Γ' := by
+  obtain ⟨nstar, hn⟩ := hΓ
+  set L := vectorSpan ℤ Γ
+  have : Module.Free ℤ L :=
+    Module.Free.of_basis (Submodule.basisOfPid (Pi.basisFun ℤ (Fin d)) L).2
+  let b : Module.Basis (Fin (affDim Γ)) ℤ L := Module.finBasis ℤ L
+  let A : Matrix (Fin d) (Fin (affDim Γ)) ℤ := Matrix.of fun i j => (b j : Fin d → ℤ) i
+  have hAv : ∀ y, A *ᵥ y = ((∑ j, y j • b j : L) : Fin d → ℤ) := by
+    intro y
+    rw [mulVec_eq_sum_col, Submodule.coe_sum]
+    refine sum_congr rfl fun j _ => ?_
+    rw [Submodule.coe_smul]
+    rfl
+  have hinj : Function.Injective A.mulVec := by
+    rw [injective_mulVec_iff, Fintype.linearIndependent_iff]
+    intro g hg
+    have h1 : A *ᵥ g = 0 := by rw [mulVec_eq_sum_col]; exact hg
+    rw [hAv] at h1
+    have h2 : (∑ j, g j • b j : L) = 0 := Subtype.ext h1
+    exact Fintype.linearIndependent_iff.mp b.linearIndependent g h2
+  have hφinj : Function.Injective (fun n' => nstar + A *ᵥ n') :=
+    fun y z h => hinj (add_left_cancel h)
+  have himage : Γ = (fun n' => nstar + A *ᵥ n') '' {y | nstar + A *ᵥ y ∈ Γ} := by
+    ext n
+    constructor
+    · intro hnΓ
+      have hmem : n - nstar ∈ L := vsub_mem_vectorSpan ℤ hnΓ hn
+      refine ⟨b.repr ⟨n - nstar, hmem⟩, ?_, ?_⟩
+      · show nstar + A *ᵥ _ ∈ Γ
+        rw [hAv, b.sum_repr]
+        simpa using hnΓ
+      · show nstar + A *ᵥ _ = n
+        rw [hAv, b.sum_repr]
+        simp
+    · rintro ⟨y, hy, rfl⟩
+      exact hy
+  refine ⟨nstar, hn, A, (rank_eq_iff_injective A).mpr hinj, {y | nstar + A *ᵥ y ∈ Γ}, ?_, ?_,
+    himage⟩
+  · have := affDim_image A hinj nstar {y | nstar + A *ᵥ y ∈ Γ}
+    rw [← himage] at this
+    exact this.symm
+  · conv_rhs => rw [himage]
+    exact (hφinj.encard_image _).symm
+
+end Prop21
+
+end Auto
+
+namespace Auto
+
+/-! ## §2.2 Affine abundance -/
+
+section Abundant
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- **Affinely abundant** (§2.2): there are `n_1, …, n_d ∈ Γ` such that
+`{det(ñ, ñ_1, …, ñ_d) : n ∈ Γ}` is infinite. -/
+def AffinelyAbundant (Γ : Set (Fin d → ℤ)) : Prop :=
+  ∃ m : Fin d → Fin d → ℤ, (∀ i, m i ∈ Γ) ∧
+    ((fun n => (tildeMat (Fin.cons n m)).det) '' Γ).Infinite
+
+lemma tildeMat_cons_succAbove (m : Fin (d + 1) → Fin d → ℤ) (i : Fin (d + 1)) (n : Fin d → ℤ) :
+    tildeMat (Fin.cons n (m ∘ i.succAbove) : Fin (d + 1) → Fin d → ℤ) =
+      ((tildeMat m).updateCol i (tilde n)).submatrix id i.cycleRange.symm := by
+  ext r c
+  rw [tildeMat_apply, submatrix_apply, id]
+  refine Fin.cases ?_ (fun j => ?_) c
+  · rw [Fin.cycleRange_symm_zero, updateCol_self]
+    rfl
+  · rw [Fin.cycleRange_symm_succ, updateCol_ne (Fin.succAbove_ne i j), tildeMat_apply]
+    rfl
+
+lemma tilde_injective : Function.Injective (tilde (d := d)) := by
+  intro m n h
+  have := congr_arg Fin.tail h
+  simpa [tilde] using this
+
+/-- **Proposition 2.2** (`prop_affine_abundant`). `Γ ⊆ ℤ^d` is affinely abundant iff it is
+infinite and has affine dimension `d`. -/
+theorem prop_2_2 (Γ : Set (Fin d → ℤ)) : AffinelyAbundant Γ ↔ Γ.Infinite ∧ affDim Γ = d := by
+  constructor
+  · rintro ⟨m, hm, hinf⟩
+    refine ⟨fun hfin => hinf (hfin.image _), le_antisymm (affDim_le Γ) ?_⟩
+    obtain ⟨n, hn, hdet⟩ : ∃ n ∈ Γ, (tildeMat (Fin.cons n m)).det ≠ 0 := by
+      by_contra h
+      push Not at h
+      apply hinf
+      refine (Set.finite_singleton (0 : ℤ)).subset ?_
+      rintro _ ⟨n, hn, rfl⟩
+      exact h n hn
+    have hp := (affineIndependent_iff_det_ne_zero _).mpr hdet
+    refine le_affDim_of_affineIndependent hp fun i => ?_
+    refine Fin.cases ?_ (fun j => ?_) i
+    · simpa using hn
+    · simpa using hm j
+  · rintro ⟨hinf, hdim⟩
+    have hne : Γ.Nonempty := hinf.nonempty
+    have hex := exists_affineIndependent_of_affDim hne
+    rw [hdim] at hex
+    obtain ⟨p, hp, hpΓ⟩ := hex
+    set A := tildeMat p
+    have hΔ : A.det ≠ 0 := (affineIndependent_iff_det_ne_zero p).mp hp
+    -- Cramer's rule: `det(ñ_0, …) ñ = ∑_i cramer_i(ñ) ñ_i`
+    have hcr : ∀ n, A *ᵥ cramer A (tilde n) = A.det • tilde n := fun n => mulVec_cramer A _
+    obtain ⟨i, hi⟩ : ∃ i, ((fun n => cramer A (tilde n) i) '' Γ).Infinite := by
+      by_contra h
+      push Not at h
+      apply hinf
+      have hfin : ((fun n => cramer A (tilde n)) '' Γ).Finite := by
+        refine (Set.Finite.pi (t := fun i => (fun n => cramer A (tilde n) i) '' Γ)
+          fun i => h i).subset ?_
+        rintro _ ⟨n, hn, rfl⟩
+        exact fun i _ => ⟨n, hn, rfl⟩
+      refine hfin.of_finite_image fun x _ y _ hxy => ?_
+      simp only at hxy
+      have h1 := hcr x
+      rw [hxy, hcr y] at h1
+      exact tilde_injective (smul_right_injective _ hΔ h1.symm)
+    refine ⟨p ∘ i.succAbove, fun j => hpΓ _, ?_⟩
+    have heq : (fun n => (tildeMat (Fin.cons n (p ∘ i.succAbove))).det) =
+        (fun x => (Equiv.Perm.sign i.cycleRange.symm : ℤ) * x) ∘
+          (fun n => cramer A (tilde n) i) := by
+      funext n
+      rw [Function.comp_apply, tildeMat_cons_succAbove, det_permute', cramer_apply, Int.cast_id]
+    rw [heq, Set.image_comp]
+    refine hi.image fun x _ y _ hxy => ?_
+    have hu : (Equiv.Perm.sign i.cycleRange.symm : ℤ) ≠ 0 := by
+      rcases Int.units_eq_one_or (Equiv.Perm.sign i.cycleRange.symm) with h | h <;> simp [h]
+    exact mul_left_cancel₀ hu hxy
+
+end Abundant
+
+end Auto
+
+namespace Auto
+
+/-! ## §3: integer changes of variables on the torus -/
+
+section Torus
+
+open Matrix
+
+instance : IsProbabilityMeasure (volume : Measure UnitAddCircle) := ⟨UnitAddCircle.measure_univ⟩
+
+/-- The torus `(ℝ/ℤ)^k`. -/
+abbrev Tor (k : ℕ) := Fin k → UnitAddCircle
+
+/-- The projection `ℝ^k → (ℝ/ℤ)^k`. -/
+def proj (k : ℕ) (x : Fin k → ℝ) : Tor k := fun i => (x i : UnitAddCircle)
+
+@[fun_prop]
+lemma continuous_proj (k : ℕ) : Continuous (proj k) := by
+  unfold proj
+  exact continuous_pi fun i => (AddCircle.continuous_mk' 1).comp (continuous_apply i)
+
+lemma cube_eq_pi_Ioc (k : ℕ) :
+    cube k = Measure.pi (fun _ : Fin k => volume.restrict (Set.Ioc (0 : ℝ) 1)) := by
+  rw [← Measure.restrict_pi_pi, ← volume_pi, cube]
+  exact Measure.restrict_congr_set Measure.univ_pi_Ioc_ae_eq_Icc.symm
+
+/-- The projection `[0,1]^k → (ℝ/ℤ)^k` is measure preserving. -/
+lemma measurePreserving_proj (k : ℕ) : MeasurePreserving (proj k) (cube k) volume := by
+  rw [cube_eq_pi_Ioc]
+  have := measurePreserving_pi (fun _ : Fin k => volume.restrict (Set.Ioc (0 : ℝ) 1))
+    (fun _ : Fin k => (volume : Measure UnitAddCircle))
+    (f := fun _ => ((↑) : ℝ → UnitAddCircle)) fun _ => by
+      simpa using UnitAddCircle.measurePreserving_mk 0
+  exact this
+
+/-- The homomorphism of tori induced by an integer `k × m` matrix `M`. -/
+def torusHom {k m : ℕ} (M : Matrix (Fin k) (Fin m) ℤ) : Tor m →+ Tor k where
+  toFun y i := ∑ j, M i j • y j
+  map_zero' := by funext i; simp
+  map_add' y z := by funext i; simp [smul_add, sum_add_distrib]
+
+@[fun_prop]
+lemma continuous_torusHom {k m : ℕ} (M : Matrix (Fin k) (Fin m) ℤ) : Continuous (torusHom M) := by
+  refine continuous_pi fun i => ?_
+  show Continuous fun y : Tor m => ∑ j, M i j • y j
+  exact continuous_finsetSum _ fun j _ => (continuous_zsmul (M i j)).comp (continuous_apply j)
+
+/-- The real matrix of an integer matrix. -/
+abbrev realMat {k m : ℕ} (M : Matrix (Fin k) (Fin m) ℤ) : Matrix (Fin k) (Fin m) ℝ :=
+  M.map (Int.cast : ℤ → ℝ)
+
+lemma torusHom_proj {k m : ℕ} (M : Matrix (Fin k) (Fin m) ℤ) (x : Fin m → ℝ) :
+    torusHom M (proj m x) = proj k (realMat M *ᵥ x) := by
+  funext i
+  simp only [torusHom, AddMonoidHom.coe_mk, ZeroHom.coe_mk, proj, mulVec, dotProduct,
+    map_apply]
+  have h := map_sum (QuotientAddGroup.mk' (AddSubgroup.zmultiples (1 : ℝ)))
+    (fun j => (M i j : ℝ) * x j) univ
+  simp only [QuotientAddGroup.mk'_apply] at h
+  rw [h]
+  refine sum_congr rfl fun j _ => ?_
+  rw [← zsmul_eq_mul, QuotientAddGroup.mk_zsmul]
+
+end Torus
+
+end Auto
+
+namespace Auto
+
+section Torus2
+
+open Matrix
+
+lemma torusHom_surjective {k m : ℕ} (M : Matrix (Fin k) (Fin m) ℤ)
+    (hM : Function.Surjective (realMat M).mulVec) : Function.Surjective (torusHom M) := by
+  intro y
+  have hy := fun i => QuotientAddGroup.mk_surjective (y i)
+  choose y' hy' using hy
+  obtain ⟨x, hx⟩ := hM y'
+  refine ⟨proj m x, ?_⟩
+  rw [torusHom_proj, hx]
+  funext i
+  exact hy' i
+
+/-- A surjective integer homomorphism of tori preserves the (normalized Haar) measure. -/
+lemma measurePreserving_torusHom {k m : ℕ} (M : Matrix (Fin k) (Fin m) ℤ)
+    (hM : Function.Surjective (realMat M).mulVec) :
+    MeasurePreserving (torusHom M) volume volume := by
+  have hc := continuous_torusHom M
+  refine ⟨hc.measurable, ?_⟩
+  have : (Measure.map (torusHom M) (volume : Measure (Tor m))).IsAddHaarMeasure :=
+    Measure.isAddHaarMeasure_map_of_isFiniteMeasure _ (torusHom M) hc
+      (torusHom_surjective M hM)
+  have : IsProbabilityMeasure (Measure.map (torusHom M) (volume : Measure (Tor m))) :=
+    (Measure.isProbabilityMeasure_map_iff hc.aemeasurable).mpr inferInstance
+  exact Measure.isAddHaarMeasure_eq_of_isProbabilityMeasure _ _
+
+lemma det_realMat {k : ℕ} (M : Matrix (Fin k) (Fin k) ℤ) : (realMat M).det = (M.det : ℝ) := by
+  have := (Int.castRingHom ℝ).map_det M
+  simpa using this.symm
+
+/-- An injective integer `d × k` matrix has surjective real transpose. -/
+lemma surjective_realMat_transpose {d k : ℕ} (A : Matrix (Fin d) (Fin k) ℤ)
+    (hA : Function.Injective A.mulVec) : Function.Surjective (realMat Aᵀ).mulVec := by
+  set G := Aᵀ * A
+  have hG : G.det ≠ 0 := by
+    rw [Ne, ← exists_mulVec_eq_zero_iff]
+    rintro ⟨v, hv, hGv⟩
+    apply hv
+    apply hA
+    rw [mulVec_zero]
+    have h1 : v ⬝ᵥ (G *ᵥ v) = 0 := by rw [hGv, dotProduct_zero]
+    rw [← mulVec_mulVec, dotProduct_mulVec, vecMul_transpose] at h1
+    exact dotProduct_self_eq_zero.mp h1
+  have hGR : realMat G = (realMat A)ᵀ * realMat A := by
+    have := Matrix.map_mul (L := Aᵀ) (M := A) (f := Int.castRingHom ℝ)
+    simpa [G, realMat, transpose_map] using this
+  have hdet : (realMat G).det ≠ 0 := by
+    rw [det_realMat]; exact_mod_cast hG
+  intro y
+  refine ⟨realMat A *ᵥ ((realMat G)⁻¹ *ᵥ y), ?_⟩
+  rw [show realMat Aᵀ = (realMat A)ᵀ from (transpose_map).symm, mulVec_mulVec, ← hGR,
+    mulVec_mulVec, mul_nonsing_inv _ (isUnit_iff_ne_zero.mpr hdet), one_mulVec]
+
+/-- Transfer of integrals from the torus to the unit cube. -/
+lemma integral_comp_proj {k : ℕ} {H : Tor k → ℂ} (hH : AEStronglyMeasurable H volume) :
+    ∫ x, H (proj k x) ∂cube k = ∫ y, H y := by
+  rw [← (measurePreserving_proj k).map_eq] at hH ⊢
+  rw [integral_map (measurePreserving_proj k).measurable.aemeasurable hH]
+
+lemma integral_comp_measurePreserving {α β : Type*} [MeasurableSpace α] [MeasurableSpace β]
+    {μ : Measure α} {ν : Measure β} {T : α → β} (hT : MeasurePreserving T μ ν) {H : β → ℂ}
+    (hH : AEStronglyMeasurable H ν) : ∫ x, (H ∘ T) x ∂μ = ∫ y, H y ∂ν := by
+  rw [← hT.map_eq] at hH ⊢
+  exact (integral_map hT.measurable.aemeasurable hH).symm
+
+/-- A measurable choice of representatives `(ℝ/ℤ)^k → [0,1)^k`. -/
+def lift (k : ℕ) (y : Tor k) : Fin k → ℝ := fun i => (AddCircle.equivIco 1 0 (y i) : ℝ)
+
+lemma measurable_lift (k : ℕ) : Measurable (lift k) := by
+  refine measurable_pi_iff.mpr fun i => ?_
+  exact measurable_subtype_coe.comp ((AddCircle.measurableEquivIco 1 0).measurable.comp
+    (measurable_pi_apply i))
+
+lemma lift_proj (k : ℕ) (x : Fin k → ℝ) :
+    lift k (proj k x) = x + fun i => ((-⌊x i⌋ : ℤ) : ℝ) := by
+  funext i
+  simp only [lift, proj, Pi.add_apply]
+  rw [AddCircle.coe_equivIco_mk_apply, div_one, mul_one, Int.fract]
+  push_cast
+  ring
+
+/-- **Lemma 3.4** (`lemma_change_var`). Let `B` be a `d × d` integer matrix with nonzero
+determinant and `F : ℝ^d → ℂ` (measurable) `1`-periodic, i.e. `F(x + m) = F(x)` for `m ∈ ℤ^d`.
+Then `∫_{[0,1]^d} F(Bx) dx = ∫_{[0,1]^d} F(x) dx`. -/
+theorem lemma_3_4 {d : ℕ} (B : Matrix (Fin d) (Fin d) ℤ) (hB : B.det ≠ 0)
+    (F : (Fin d → ℝ) → ℂ) (hFm : Measurable F)
+    (hFper : ∀ (x : Fin d → ℝ) (m : Fin d → ℤ), F (x + fun i => (m i : ℝ)) = F x) :
+    ∫ x, F (realMat B *ᵥ x) ∂cube d = ∫ x, F x ∂cube d := by
+  set G : Tor d → ℂ := F ∘ lift d
+  have hG : Measurable G := hFm.comp (measurable_lift d)
+  have hFG : ∀ x, F x = G (proj d x) := by
+    intro x
+    simp only [G, Function.comp_apply, lift_proj]
+    exact (hFper x _).symm
+  have hsurj : Function.Surjective (realMat B).mulVec := by
+    have hdet : (realMat B).det ≠ 0 := by
+      rw [det_realMat]; exact_mod_cast hB
+    intro y
+    exact ⟨(realMat B)⁻¹ *ᵥ y, by
+      rw [mulVec_mulVec, mul_nonsing_inv _ (isUnit_iff_ne_zero.mpr hdet), one_mulVec]⟩
+  have hmp := measurePreserving_torusHom B hsurj
+  simp_rw [hFG, ← torusHom_proj]
+  rw [show (fun x => G (torusHom B (proj d x))) = fun x => (G ∘ torusHom B) (proj d x) from rfl,
+    integral_comp_proj (hG.comp hmp.measurable).aestronglyMeasurable,
+    integral_comp_proj hG.aestronglyMeasurable]
+  exact integral_comp_measurePreserving hmp hG.aestronglyMeasurable
+
+end Torus2
+
+end Auto
+
+namespace Auto
+
+section Lemma33
+
+open Matrix
+
+@[fun_prop]
+lemma continuous_expSum {d : ℕ} (s : Finset (Fin d → ℤ)) (a : (Fin d → ℤ) → ℝ) :
+    Continuous (expSum s a) := by
+  unfold expSum
+  fun_prop
+
+/-- A trigonometric polynomial on the torus `(ℝ/ℤ)^k`. -/
+def torPoly {k : ℕ} (s : Finset (Fin k → ℤ)) (c : (Fin k → ℤ) → ℝ) (y : Tor k) : ℂ :=
+  ∑ n ∈ s, (c n : ℂ) * ∏ j, fourier (n j) (y j)
+
+lemma continuous_torPoly {k : ℕ} (s : Finset (Fin k → ℤ)) (c : (Fin k → ℤ) → ℝ) :
+    Continuous (torPoly s c) := by
+  unfold torPoly
+  refine continuous_finsetSum _ fun n _ => continuous_const.mul ?_
+  exact continuous_finsetProd _ fun j _ => (fourier (n j)).continuous.comp (continuous_apply j)
+
+lemma torPoly_proj {k : ℕ} (s : Finset (Fin k → ℤ)) (c : (Fin k → ℤ) → ℝ) (x : Fin k → ℝ) :
+    torPoly s c (proj k x) = expSum s c x := by
+  unfold torPoly expSum proj
+  refine sum_congr rfl fun n _ => ?_
+  congr 1
+  rw [dot, e_sum]
+  refine prod_congr rfl fun j _ => ?_
+  rw [fourier_coe_apply, e]
+  congr 1
+  push_cast
+  ring
+
+lemma dot_mulVec {d k : ℕ} (A : Matrix (Fin d) (Fin k) ℤ) (n' : Fin k → ℤ) (x : Fin d → ℝ) :
+    dot (A *ᵥ n') x = dot n' (realMat Aᵀ *ᵥ x) := by
+  simp only [dot, mulVec, dotProduct, map_apply, transpose_apply, Int.cast_sum, Int.cast_mul,
+    sum_mul, mul_sum]
+  rw [sum_comm]
+  exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
+
+/-- **Lemma 3.3** (`lem_affine_invar`). If `Γ = n_* + AΓ'` with `n_* ∈ ℤ^d` and
+`A ∈ ℤ^{d × d'}` of rank `d'`, then
+`‖∑_{n ∈ Γ} b_n e(n·x)‖_{L^p([0,1]^d)} = ‖∑_{n' ∈ Γ'} c_{n'} e(n'·x')‖_{L^p([0,1]^{d'})}`
+with `c_{n'} = b_{n_* + An'}` (finitely supported: `Γ'` is replaced by a finite `s' ⊆ Γ'`,
+and `Γ` by its image). This holds for every exponent `p`. -/
+theorem lemma_3_3 {d d' : ℕ} (A : Matrix (Fin d) (Fin d') ℤ) (hA : A.rank = d')
+    (nstar : Fin d → ℤ) (s' : Finset (Fin d' → ℤ)) (b : (Fin d → ℤ) → ℝ) (p : ℝ≥0∞) :
+    eLpNorm (expSum (s'.image fun n' => nstar + A *ᵥ n') b) p (cube d) =
+      eLpNorm (expSum s' fun n' => b (nstar + A *ᵥ n')) p (cube d') := by
+  have hinj := (rank_eq_iff_injective A).mp hA
+  have hφ : Function.Injective fun n' => nstar + A *ᵥ n' := fun y z h => hinj (add_left_cancel h)
+  have hsurj := surjective_realMat_transpose A hinj
+  have hmp := measurePreserving_torusHom Aᵀ hsurj
+  set c : (Fin d' → ℤ) → ℝ := fun n' => b (nstar + A *ᵥ n')
+  set G := torPoly s' c
+  have hG := continuous_torPoly s' c
+  have hpt : ∀ x, ‖expSum (s'.image fun n' => nstar + A *ᵥ n') b x‖ =
+      ‖(G ∘ torusHom Aᵀ ∘ proj d) x‖ := by
+    intro x
+    simp only [Function.comp_apply, torusHom_proj, G, torPoly_proj]
+    have : expSum (s'.image fun n' => nstar + A *ᵥ n') b x =
+        e (dot nstar x) * expSum s' c (realMat Aᵀ *ᵥ x) := by
+      rw [expSum, sum_image fun y _ z _ h => hφ h, expSum, mul_sum]
+      refine sum_congr rfl fun n' _ => ?_
+      rw [dot_add, e_add, dot_mulVec]
+      simp only [c]
+      ring
+    rw [this, norm_mul, norm_e, one_mul]
+  have h1 : eLpNorm (expSum (s'.image fun n' => nstar + A *ᵥ n') b) p (cube d) =
+      eLpNorm ((G ∘ torusHom Aᵀ) ∘ proj d) p (cube d) :=
+    eLpNorm_congr_norm_ae (continuous_expSum _ _).aestronglyMeasurable
+      ((hG.comp (continuous_torusHom _)).comp (continuous_proj d)).aestronglyMeasurable
+      (Eventually.of_forall hpt)
+  have h2 : eLpNorm ((G ∘ torusHom Aᵀ) ∘ proj d) p (cube d) = eLpNorm (G ∘ torusHom Aᵀ) p volume :=
+    eLpNorm_comp_measurePreserving (g := G ∘ torusHom Aᵀ) (f := proj d)
+      (hG.comp (continuous_torusHom _)).aestronglyMeasurable (measurePreserving_proj d)
+  have h3 : eLpNorm (G ∘ torusHom Aᵀ) p volume = eLpNorm G p volume :=
+    eLpNorm_comp_measurePreserving (g := G) (f := torusHom Aᵀ) hG.aestronglyMeasurable hmp
+  have h4 : eLpNorm (G ∘ proj d') p (cube d') = eLpNorm G p volume :=
+    eLpNorm_comp_measurePreserving (g := G) (f := proj d') hG.aestronglyMeasurable
+      (measurePreserving_proj d')
+  have h5 : G ∘ proj d' = expSum s' c := funext fun x => torPoly_proj s' c x
+  rw [h1, h2, h3, ← h4, h5]
+
+end Lemma33
+
+end Auto
+
+namespace Auto
+
+/-! ## §4, first paragraph: reduction to `n_• = 0` -/
+
+section Translation
+
+variable {d : ℕ}
+
+/-- The coefficient function with `a_{n_•} = 1`, `a_{ν_i} = α_i`, and `0` elsewhere. -/
+def coefFun (nb : Fin d → ℤ) (ν : Fin (d + 1) → Fin d → ℤ) (α : Fin (d + 1) → ℝ)
+    (n : Fin d → ℤ) : ℝ :=
+  if n = nb then 1 else ∑ i, if ν i = n then α i else 0
+
+/-- The support `{n_•, ν_0, …, ν_d}`. -/
+def coefSupp (nb : Fin d → ℤ) (ν : Fin (d + 1) → Fin d → ℤ) : Finset (Fin d → ℤ) :=
+  insert nb (univ.image ν)
+
+lemma coefFun_nb (nb : Fin d → ℤ) (ν : Fin (d + 1) → Fin d → ℤ) (α : Fin (d + 1) → ℝ) :
+    coefFun nb ν α nb = 1 := by simp [coefFun]
+
+lemma coefFun_ν {nb : Fin d → ℤ} {ν : Fin (d + 1) → Fin d → ℤ} (hν : Function.Injective ν)
+    (hnb : ∀ i, ν i ≠ nb) (α : Fin (d + 1) → ℝ) (i : Fin (d + 1)) :
+    coefFun nb ν α (ν i) = α i := by
+  rw [coefFun, ite_eq_right (hnb i), Finset.sum_eq_single i]
+  · simp
+  · intro j _ hj; rw [ite_eq_right (fun h => hj (hν h))]
+  · simp
+
+lemma expSum_coefSupp {nb : Fin d → ℤ} {ν : Fin (d + 1) → Fin d → ℤ} (hν : Function.Injective ν)
+    (hnb : ∀ i, ν i ≠ nb) (c : (Fin d → ℤ) → ℝ) (x : Fin d → ℝ) :
+    expSum (coefSupp nb ν) c x =
+      c nb * e (dot nb x) + ∑ i, (c (ν i) : ℂ) * e (dot (ν i) x) := by
+  rw [expSum, coefSupp, sum_insert, sum_image fun i _ j _ h => hν h]
+  simp only [mem_image, mem_univ, true_and, not_exists]
+  exact hnb
+
+/-- §4, first paragraph: since `|e(n_•·x)| = 1`, replacing `n_i` by `n_i - n_•` does not change
+`|∑ a_n e(n·x)|`; with `a_{n_•} = 1` this is `|1 + ∑ a_{n_i} e((n_i - n_•)·x)|`. -/
+lemma norm_expSum_coefSupp {nb : Fin d → ℤ} {ν : Fin (d + 1) → Fin d → ℤ}
+    (hν : Function.Injective ν) (hnb : ∀ i, ν i ≠ nb) (α : Fin (d + 1) → ℝ) (x : Fin d → ℝ) :
+    ‖expSum (coefSupp nb ν) (coefFun nb ν α) x‖ = ‖1 + trig (fun i => ν i - nb) α x‖ := by
+  rw [expSum_coefSupp hν hnb, coefFun_nb]
+  simp_rw [coefFun_ν hν hnb]
+  have : (1 : ℝ) * e (dot nb x) + ∑ i, (α i : ℂ) * e (dot (ν i) x) =
+      e (dot nb x) * (1 + trig (fun i => ν i - nb) α x) := by
+    rw [trig, mul_add, mul_sum]
+    push_cast
+    congr 1
+    · ring
+    · refine sum_congr rfl fun i _ => ?_
+      rw [dot_sub, sub_eq_add_neg, e_add, e_neg]
+      have h := norm_e (dot nb x)
+      have hc : e (dot nb x) * conj (e (dot nb x)) = 1 := by
+        rw [Complex.mul_conj, Complex.normSq_eq_norm_sq, h]; simp
+      linear_combination (↑(α i) * e (dot (ν i) x)) * hc.symm
+  push_cast at this ⊢
+  rw [this, norm_mul, norm_e, one_mul]
+
+lemma abs_coefFun {nb : Fin d → ℤ} {ν : Fin (d + 1) → Fin d → ℤ} (hν : Function.Injective ν)
+    (hnb : ∀ i, ν i ≠ nb) (α : Fin (d + 1) → ℝ) :
+    ∀ n ∈ coefSupp nb ν, |coefFun nb ν α n| = coefFun nb ν (absv α) n := by
+  intro n hn
+  rw [coefSupp, mem_insert, mem_image] at hn
+  rcases hn with rfl | ⟨i, _, rfl⟩
+  · simp [coefFun_nb]
+  · rw [coefFun_ν hν hnb, coefFun_ν hν hnb]; rfl
+
+lemma expSum_congr {s : Finset (Fin d → ℤ)} {a b : (Fin d → ℤ) → ℝ} (h : ∀ n ∈ s, a n = b n) :
+    expSum s a = expSum s b := by
+  funext x
+  exact sum_congr rfl fun n hn => by rw [h n hn]
+
+/-- The `L^p` norms of `∑ a_n e(n·x)` on `{n_•, n_0, …, n_d}` are those of
+`1 + ∑ a_{n_i} e((n_i - n_•)·x)`, i.e. `J_p^{1/p}`. -/
+lemma eLpNorm_coefSupp {nb : Fin d → ℤ} {ν : Fin (d + 1) → Fin d → ℤ}
+    (hν : Function.Injective ν) (hnb : ∀ i, ν i ≠ nb) (α : Fin (d + 1) → ℝ) {p : ℝ}
+    (hp : 0 < p) :
+    eLpNorm (expSum (coefSupp nb ν) (coefFun nb ν α)) (ENNReal.ofReal p) (cube d) =
+      ENNReal.ofReal (J p (fun i => ν i - nb) α ^ (1 / p)) := by
+  rw [← eLpNorm_eq_J hp]
+  exact eLpNorm_congr_norm_ae (continuous_expSum _ _).aestronglyMeasurable
+    (by fun_prop : Continuous fun x => 1 + trig (fun i => ν i - nb) α x).aestronglyMeasurable
+    (Eventually.of_forall (norm_expSum_coefSupp hν hnb α))
+
+/-- Strict majorant violation on `{n_•, n_0, …, n_d}` from `J_p(|α|) < J_p(α)`. -/
+lemma violation_of_J_lt {nb : Fin d → ℤ} {ν : Fin (d + 1) → Fin d → ℤ}
+    (hν : Function.Injective ν) (hnb : ∀ i, ν i ≠ nb) (α : Fin (d + 1) → ℝ) {p : ℝ}
+    (hp : 0 < p) (hJ : J p (fun i => ν i - nb) (absv α) < J p (fun i => ν i - nb) α) :
+    eLpNorm (expSum (coefSupp nb ν) fun n => |coefFun nb ν α n|) (ENNReal.ofReal p) (cube d) <
+      eLpNorm (expSum (coefSupp nb ν) (coefFun nb ν α)) (ENNReal.ofReal p) (cube d) := by
+  rw [expSum_congr (abs_coefFun hν hnb α), eLpNorm_coefSupp hν hnb _ hp,
+    eLpNorm_coefSupp hν hnb _ hp]
+  refine (ENNReal.ofReal_lt_ofReal_iff ?_).mpr ?_
+  · exact Real.rpow_pos_of_pos (lt_of_le_of_lt (J_nonneg _ _ _) hJ) _
+  · exact Real.rpow_lt_rpow (J_nonneg _ _ _) hJ (by positivity)
+
+/-- Translation invariance of affine independence. -/
+lemma affineIndependent_sub_const {ι : Type*} (p : ι → Fin d → ℤ) (c : Fin d → ℤ) :
+    AffineIndependent ℤ (fun i => p i - c) ↔ AffineIndependent ℤ p := by
+  rw [affineIndependent_iff, affineIndependent_iff]
+  have key : ∀ (s : Finset ι) (w : ι → ℤ), ∑ i ∈ s, w i = 0 →
+      ∑ i ∈ s, w i • (p i - c) = ∑ i ∈ s, w i • p i := by
+    intro s w hw
+    simp only [smul_sub, sum_sub_distrib, ← sum_smul, hw, zero_smul, sub_zero]
+  constructor
+  · intro h s w hw hs i hi
+    exact h s w hw (by rw [key s w hw]; exact hs) i hi
+  · intro h s w hw hs i hi
+    exact h s w hw (by rw [← key s w hw]; exact hs) i hi
+
+end Translation
+
+end Auto
+
+namespace Auto
+
+/-! ## §5: Theorem 3.1 -/
+
+section Thm31
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- §5: `c_0 + ⋯ + c_d ≠ 0` forces `|c_+| ≠ |c_-|`. -/
+lemma sum_cplus_ne_sum_cminus (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0) :
+    ∑ i, cplus n i ≠ ∑ i, cminus n i := by
+  intro h
+  apply sum_cvec_ne_zero n hΔ
+  simp_rw [cvec_eq_sub]
+  rw [sum_sub_distrib, ← Nat.cast_sum, ← Nat.cast_sum, h, sub_self]
+
+/-- (5.1): if all `n_i ≠ 0`, then `max(|c_-|, |c_+|) ≥ 2`. -/
+lemma two_le_max (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    (hn : ∀ i, n i ≠ 0) : 2 ≤ max (∑ i, cplus n i) (∑ i, cminus n i) := by
+  by_contra hlt
+  push Not at hlt
+  have hne := sum_cplus_ne_sum_cminus n hΔ
+  have h1 : ∑ i, cabs n i = 1 := by
+    rw [sum_cabs]
+    have := max_lt_iff.mp hlt
+    omega
+  -- exactly one coordinate of `c` is nonzero, and it is `±1`
+  obtain ⟨i₀, hi₀⟩ : ∃ i₀, cabs n i₀ ≠ 0 := by
+    by_contra h; push Not at h; simp [h] at h1
+  have hrest : ∀ j, j ≠ i₀ → cabs n j = 0 := by
+    have hsplit := Finset.add_sum_erase univ (cabs n) (mem_univ i₀)
+    rw [h1] at hsplit
+    have : ∑ j ∈ univ.erase i₀, cabs n j = 0 := by omega
+    intro j hj
+    exact (Finset.sum_eq_zero_iff.mp this) j (mem_erase.mpr ⟨hj, mem_univ j⟩)
+  have hc0 : ∀ j, j ≠ i₀ → cvec n j = 0 := by
+    intro j hj
+    have := hrest j hj
+    rw [cabs_eq_natAbs] at this
+    exact Int.natAbs_eq_zero.mp this
+  have hci : cvec n i₀ ≠ 0 := by
+    rw [cabs_eq_natAbs] at hi₀
+    exact fun h => hi₀ (by rw [h]; rfl)
+  apply hn i₀
+  funext k
+  have := congr_fun (nmat_mulVec_cvec n hΔ) k
+  simp only [mulVec, dotProduct, nmat, of_apply, Pi.zero_apply] at this
+  rw [Finset.sum_eq_single i₀ (fun j _ hj => by rw [hc0 j hj, mul_zero]) (by simp)] at this
+  exact (mul_eq_zero.mp this).resolve_right hci
+
+/-- The sign condition (4.11) on `(2 max - 4, 2 max - 2)` (criterion (i), (5.2)). -/
+lemma gbinom_mul_neg_of_mem (n : Fin (d + 1) → Fin d → ℤ) (hΔ : (tildeMat n).det ≠ 0)
+    {s : ℝ} (h1 : ((max (∑ i, cplus n i) (∑ i, cminus n i) : ℕ) : ℝ) - 2 < s)
+    (h2 : s < ((max (∑ i, cplus n i) (∑ i, cminus n i) : ℕ) : ℝ) - 1) :
+    gbinom s (∑ i, cplus n i) * gbinom s (∑ i, cminus n i) < 0 := by
+  have hne := sum_cplus_ne_sum_cminus n hΔ
+  rcases lt_or_gt_of_ne hne with h | h
+  · rw [max_eq_right h.le] at h1 h2
+    obtain ⟨hM, hm⟩ := gbinom_crit_i (m := ∑ i, cplus n i) h h1 h2
+    exact mul_neg_of_pos_of_neg hm hM
+  · rw [max_eq_left h.le] at h1 h2
+    obtain ⟨hM, hm⟩ := gbinom_crit_i (m := ∑ i, cminus n i) h h1 h2
+    exact mul_neg_of_neg_of_pos hM hm
+
+/-- **Theorem 3.1** (`thm_affine_indep`, full affine dimension case). If `Γ ⊆ ℤ^d`
+(`d ≥ 1`) has a proper subset of affine dimension `d`, then there are an integer `m ≥ 0` and
+real (finitely supported) coefficients `a_n` such that for every `p ∈ (2m, 2m+2)`,
+`‖∑ |a_n| e(n·x)‖_{L^p([0,1]^d)} < ‖∑ a_n e(n·x)‖_{L^p([0,1]^d)}`. -/
+theorem thm_3_1 (hd : 1 ≤ d) (Γ : Set (Fin d → ℤ))
+    (hS : ∃ S ⊆ Γ, S ≠ Γ ∧ affDim S = d) :
+    ∃ m : ℕ, ∃ s : Finset (Fin d → ℤ), (↑s : Set (Fin d → ℤ)) ⊆ Γ ∧
+      ∃ a : (Fin d → ℤ) → ℝ, ∀ p ∈ Set.Ioo (2 * (m : ℝ)) (2 * m + 2),
+        eLpNorm (expSum s fun n => |a n|) (ENNReal.ofReal p) (cube d) <
+          eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d) := by
+  obtain ⟨S, hSΓ, hSne, hdim⟩ := hS
+  have hSnonempty : S.Nonempty := by
+    by_contra h
+    rw [Set.not_nonempty_iff_eq_empty] at h
+    subst h
+    have : affDim (∅ : Set (Fin d → ℤ)) = 0 := by simp [affDim]
+    omega
+  obtain ⟨nb, hnbΓ, hnbS⟩ : ∃ nb ∈ Γ, nb ∉ S := by
+    by_contra h
+    push Not at h
+    exact hSne (Set.Subset.antisymm hSΓ h)
+  have hex := exists_affineIndependent_of_affDim hSnonempty
+  rw [hdim] at hex
+  obtain ⟨q, hq, hqS⟩ := hex
+  have hqinj := hq.injective
+  have hnb : ∀ i, q i ≠ nb := fun i h => hnbS (h ▸ hqS i)
+  set n' : Fin (d + 1) → Fin d → ℤ := fun i => q i - nb
+  have hΔ : (tildeMat n').det ≠ 0 :=
+    (affineIndependent_iff_det_ne_zero n').mp ((affineIndependent_sub_const q nb).mpr hq)
+  have hn'0 : ∀ i, n' i ≠ 0 := fun i => sub_ne_zero.mpr (hnb i)
+  set M := max (∑ i, cplus n' i) (∑ i, cminus n' i)
+  have hM : 2 ≤ M := two_le_max n' hΔ hn'0
+  obtain ⟨α, hα⟩ := exists_violation n' hΔ (S := (M : ℝ))
+    (by exact_mod_cast (le_trans one_le_two hM))
+  refine ⟨M - 2, coefSupp nb q, ?_, coefFun nb q α, fun p hp => ?_⟩
+  · intro x hx
+    rw [coefSupp, coe_insert, coe_image] at hx
+    rcases hx with rfl | ⟨i, _, rfl⟩
+    · exact hnbΓ
+    · exact hSΓ (hqS i)
+  have hcast : ((M - 2 : ℕ) : ℝ) = (M : ℝ) - 2 := by
+    rw [Nat.cast_sub hM]; norm_num
+  rw [hcast] at hp
+  obtain ⟨hp1, hp2⟩ := hp
+  have hp0 : 0 < p := by
+    have : (2 : ℝ) ≤ M := by exact_mod_cast hM
+    linarith
+  refine violation_of_J_lt hqinj hnb α hp0 (hα p hp0 (by linarith) ?_)
+  exact gbinom_mul_neg_of_mem n' hΔ (by linarith) (by linarith)
+
+end Thm31
+
+end Auto
+
+namespace Auto
+
+/-! ## §6: Theorem 3.2 -/
+
+section Thm32
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- `det(ñ_0, …, ñ_d)` is invariant under translating all points. -/
+lemma det_tildeMat_sub_const (n : Fin (d + 1) → Fin d → ℤ) (c : Fin d → ℤ) :
+    (tildeMat fun i => n i - c).det = (tildeMat n).det := by
+  rw [det_tildeMat_eq, det_tildeMat_eq]
+  congr 1
+  ext k j
+  simp
+
+/-- §6: `v_0` is the minor `det(n_1 - n_•, …, n_d - n_•)`, independent of `n_0`. -/
+lemma vvec_zero_eq (n₀ nb : Fin d → ℤ) (mm : Fin d → Fin d → ℤ) :
+    vvec (fun i => (Fin.cons n₀ mm : Fin (d + 1) → Fin d → ℤ) i - nb) 0 =
+      (tildeMat (Fin.cons nb mm : Fin (d + 1) → Fin d → ℤ)).det := by
+  rw [vvec, det_tildeMat_eq]
+  simp only [Fin.val_zero, pow_zero, one_mul]
+  congr 1
+
+/-- `|D| ≤ |v_0|` when `v_0 ≠ 0`. -/
+lemma natAbs_Dgcd_le (n : Fin (d + 1) → Fin d → ℤ) (h0 : vvec n 0 ≠ 0) :
+    (Dgcd n).natAbs ≤ (vvec n 0).natAbs :=
+  Int.natAbs_le_of_dvd_ne_zero (Finset.gcd_dvd (mem_univ 0)) h0
+
+/-- `|det(ñ_0, …, ñ_d)| ≤ |D| (|c_+| + |c_-|)`. -/
+lemma natAbs_det_le (n : Fin (d + 1) → Fin d → ℤ) :
+    ((tildeMat n).det).natAbs ≤ (Dgcd n).natAbs * (∑ i, cplus n i + ∑ i, cminus n i) := by
+  rw [← sum_cvec_mul, Int.natAbs_mul, ← sum_cabs]
+  refine Nat.mul_le_mul_left _ ?_
+  have h1 : |∑ i, cvec n i| ≤ ∑ i, |cvec n i| := abs_sum_le_sum_abs _ _
+  have h2 : ∑ i, |cvec n i| = ((∑ i, cabs n i : ℕ) : ℤ) := by
+    rw [Nat.cast_sum]
+    exact sum_congr rfl fun i _ => (cabs_apply n i).symm
+  rw [h2, Int.abs_eq_natAbs] at h1
+  exact_mod_cast h1
+
+/-- **Theorem 3.2** (`thm_affine_abun`, affinely abundant case). If `Γ ⊆ ℤ^d` (`d ≥ 1`) is
+affinely abundant, then for infinitely many positive integers `m` there are real (finitely
+supported) coefficients `a_n` such that for every `p ∈ (2m, 2m+2)`,
+`‖∑ |a_n| e(n·x)‖_{L^p([0,1]^d)} < ‖∑ a_n e(n·x)‖_{L^p([0,1]^d)}`. -/
+theorem thm_3_2 (_hd : 1 ≤ d) (Γ : Set (Fin d → ℤ)) (hΓ : AffinelyAbundant Γ) :
+    {m : ℕ | 0 < m ∧ ∃ s : Finset (Fin d → ℤ), (↑s : Set (Fin d → ℤ)) ⊆ Γ ∧
+      ∃ a : (Fin d → ℤ) → ℝ, ∀ p ∈ Set.Ioo (2 * (m : ℝ)) (2 * m + 2),
+        eLpNorm (expSum s fun n => |a n|) (ENNReal.ofReal p) (cube d) <
+          eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d)}.Infinite := by
+  obtain ⟨mm, hmm, hinf⟩ := hΓ
+  set D : (Fin d → ℤ) → ℤ := fun n => (tildeMat (Fin.cons n mm)).det
+  -- choose `n_•` with `det(ñ_•, ñ_1, …, ñ_d) ≠ 0` (see ErrorReport)
+  obtain ⟨nb, hnbΓ, hDnb⟩ : ∃ nb ∈ Γ, D nb ≠ 0 := by
+    by_contra h
+    push Not at h
+    exact hinf ((Set.finite_singleton (0 : ℤ)).subset fun _ ⟨n, hn, e⟩ => e ▸ h n hn)
+  set V := (D nb).natAbs
+  have hV : 0 < V := Int.natAbs_pos.mpr hDnb
+  -- the determinants `D n_0` are unbounded
+  have hunb : ∀ B : ℕ, ∃ n₀ ∈ Γ, n₀ ≠ nb ∧ B < (D n₀).natAbs := by
+    intro B
+    by_contra h
+    push Not at h
+    apply hinf
+    refine ((Set.finite_Icc (-(B : ℤ)) B).union (Set.finite_singleton (D nb))).subset ?_
+    rintro _ ⟨n, hn, rfl⟩
+    by_cases hnnb : n = nb
+    · exact Or.inr (by rw [hnnb]; rfl)
+    · left
+      have := h n hn hnnb
+      constructor <;> omega
+  apply Set.infinite_of_forall_exists_gt
+  intro B
+  obtain ⟨n₀, hn₀Γ, hn₀nb, hlarge⟩ := hunb (2 * V * (B + 3))
+  set ν : Fin (d + 1) → Fin d → ℤ := Fin.cons n₀ mm
+  have hDn₀ : D n₀ ≠ 0 := by
+    intro h; rw [h] at hlarge; simp at hlarge
+  have hνind : AffineIndependent ℤ ν := (affineIndependent_iff_det_ne_zero ν).mpr hDn₀
+  have hνinj := hνind.injective
+  have hνnb : ∀ i, ν i ≠ nb := by
+    intro i
+    refine Fin.cases ?_ (fun j => ?_) i
+    · exact hn₀nb
+    · intro h
+      -- `m_j = n_•` would give a repeated column in `D n_•`
+      apply hDnb
+      have hind := (affineIndependent_iff_det_ne_zero _).mpr hDnb
+      exfalso
+      have := hind.injective (a₁ := 0) (a₂ := j.succ) (by simpa [ν] using h.symm)
+      exact Fin.succ_ne_zero j this.symm
+  set n' : Fin (d + 1) → Fin d → ℤ := fun i => ν i - nb
+  have hΔ : (tildeMat n').det ≠ 0 := by rw [det_tildeMat_sub_const]; exact hDn₀
+  have hv0 : vvec n' 0 = D nb := vvec_zero_eq n₀ nb mm
+  have hDg := natAbs_Dgcd_le n' (by rw [hv0]; exact hDnb)
+  rw [hv0] at hDg
+  have hdet := natAbs_det_le n'
+  rw [det_tildeMat_sub_const] at hdet
+  set P := ∑ i, cplus n' i
+  set Q := ∑ i, cminus n' i
+  set M := max P Q
+  have hPQ : P + Q ≤ 2 * M := by omega
+  -- `2V(B+3) < |D n_0| ≤ |D| (P + Q) ≤ V · 2M`
+  have hMB : B + 3 < M := by
+    have h1 : (D n₀).natAbs ≤ V * (P + Q) :=
+      hdet.trans (Nat.mul_le_mul_right _ hDg)
+    have h2 : 2 * V * (B + 3) < V * (2 * M) := by
+      calc 2 * V * (B + 3) < (D n₀).natAbs := hlarge
+        _ ≤ V * (P + Q) := h1
+        _ ≤ V * (2 * M) := Nat.mul_le_mul_left _ hPQ
+    have : 2 * (B + 3) < 2 * M := by
+      have h3 : V * (2 * (B + 3)) < V * (2 * M) := by linarith
+      exact lt_of_mul_lt_mul_left h3 (Nat.zero_le V)
+    omega
+  have hM : 2 ≤ M := by omega
+  obtain ⟨α, hα⟩ := exists_violation n' hΔ (S := (M : ℝ))
+    (by exact_mod_cast (le_trans one_le_two hM))
+  refine ⟨M - 2, ⟨by omega, coefSupp nb ν, ?_, coefFun nb ν α, fun p hp => ?_⟩, by omega⟩
+  · intro x hx
+    rw [coefSupp, coe_insert, coe_image] at hx
+    rcases hx with rfl | ⟨i, _, rfl⟩
+    · exact hnbΓ
+    · refine Fin.cases ?_ (fun j => ?_) i
+      · exact hn₀Γ
+      · exact hmm j
+  have hcast : ((M - 2 : ℕ) : ℝ) = (M : ℝ) - 2 := by
+    rw [Nat.cast_sub hM]; norm_num
+  rw [hcast] at hp
+  obtain ⟨hp1, hp2⟩ := hp
+  have hp0 : 0 < p := by
+    have : (2 : ℝ) ≤ M := by exact_mod_cast hM
+    linarith
+  refine violation_of_J_lt hνinj hνnb α hp0 (hα p hp0 (by linarith) ?_)
+  exact gbinom_mul_neg_of_mem n' hΔ (by linarith) (by linarith)
+
+end Thm32
+
+end Auto
+
+namespace Auto
+
+/-! ## §7.2: the one-dimensional monotonicity lemma -/
+
+section Monotone
+
+/-- `G(r) = ∫_0^1 |1 + r e(t)|^p dt`. -/
+def Gfun (p r : ℝ) : ℝ := ∫ t in Set.Icc (0 : ℝ) 1, ‖1 + (r : ℂ) * e t‖ ^ p
+
+/-- The single frequency `1 ∈ ℤ^1`. -/
+def ν1 : Fin 1 → Fin 1 → ℤ := fun _ _ => 1
+
+lemma integral_cube_one (f : ℝ → ℝ) :
+    ∫ x, f (x 0) ∂cube 1 = ∫ t in Set.Icc (0 : ℝ) 1, f t := by
+  rw [cube_eq_pi]
+  have := (measurePreserving_funUnique (volume.restrict (Set.Icc (0 : ℝ) 1)) (Fin 1)).integral_comp'
+    (g := f)
+  exact Eq.trans rfl this
+
+lemma Gfun_eq_J (p r : ℝ) : Gfun p r = J p ν1 (fun _ => r) := by
+  rw [Gfun, J, ← integral_cube_one]
+  congr 1
+  funext x
+  simp [trig, ν1, dot]
+
+lemma piAntidiag_fin_one (ℓ : ℕ) :
+    (univ : Finset (Fin 1)).piAntidiag ℓ = {fun _ => ℓ} := by
+  ext β
+  rw [mem_piAntidiag_univ, mem_singleton]
+  constructor
+  · intro h; funext i; fin_cases i; simpa using h
+  · rintro rfl; simp
+
+lemma Sterm_ν1 (r : ℝ) (ℓ m : ℕ) :
+    Sterm ν1 (fun _ => r) ℓ m = if ℓ = m then r ^ ℓ * r ^ m else 0 := by
+  rw [Sterm, piAntidiag_fin_one, piAntidiag_fin_one, sum_singleton, sum_singleton]
+  have hmult : ∀ k : ℕ, mult (fun _ : Fin 1 => k) = 1 := by
+    intro k; simp [mult, Nat.multinomial, Finset.univ_unique, Nat.factorial_ne_zero]
+  have hfreq : (freq ν1 (fun _ => ℓ) = freq ν1 (fun _ => m)) ↔ ℓ = m := by
+    simp only [freq, Fin.sum_univ_one]
+    constructor
+    · intro h
+      have := congr_fun h 0
+      simp only [Pi.smul_apply, smul_eq_mul, ν1, mul_one] at this
+      exact_mod_cast this
+    · intro h; rw [h]
+  rw [hmult, hmult]
+  simp only [one_mul, mpow, Fin.prod_univ_one]
+  by_cases h : ℓ = m
+  · rw [ite_eq_left (hfreq.mpr h), ite_eq_left h]
+  · rw [ite_eq_right (fun h' => h (hfreq.mp h')), ite_eq_right h]
+
+/-- `G` is nondecreasing on `[0, 1)` (§7.2: the Taylor series of `G` has nonnegative
+coefficients). -/
+lemma Gfun_mono_lt_one (p : ℝ) {r r' : ℝ} (hr : 0 ≤ r) (hrr' : r ≤ r') (hr' : r' < 1) :
+    Gfun p r ≤ Gfun p r' := by
+  rw [Gfun_eq_J, Gfun_eq_J]
+  have hb : ∀ s : ℝ, 0 ≤ s → s < 1 → ∑ _i : Fin 1, |s| < 1 := by
+    intro s hs hs1; simpa [abs_of_nonneg hs] using hs1
+  refine hasSum_le (fun lm => ?_) (hasSum_J p ν1 _ (hb r hr (lt_of_le_of_lt hrr' hr')))
+    (hasSum_J p ν1 _ (hb r' (hr.trans hrr') hr'))
+  rw [Sterm_ν1, Sterm_ν1]
+  by_cases h : lm.1 = lm.2
+  · rw [ite_eq_left h, ite_eq_left h, h]
+    have : r ^ lm.2 * r ^ lm.2 ≤ r' ^ lm.2 * r' ^ lm.2 := by
+      have := pow_le_pow_left₀ hr hrr' lm.2
+      exact mul_le_mul this this (by positivity) (pow_nonneg (hr.trans hrr') _)
+    have hsq : 0 ≤ gbinom (p / 2) lm.2 * gbinom (p / 2) lm.2 := mul_self_nonneg _
+    exact mul_le_mul_of_nonneg_left this hsq
+  · rw [ite_eq_right h, ite_eq_right h]
+
+lemma continuous_Gfun {p : ℝ} (hp : 0 < p) : Continuous (Gfun p) := by
+  have : Gfun p = fun r : ℝ => ∫ t in (0 : ℝ)..1, ‖1 + (r : ℂ) * e t‖ ^ p := by
+    funext r
+    rw [Gfun, integral_Icc_eq_integral_Ioc, intervalIntegral.integral_of_le zero_le_one]
+  rw [this]
+  refine intervalIntegral.continuous_parametric_intervalIntegral_of_continuous' ?_ 0 1
+  exact (by fun_prop : Continuous fun q : ℝ × ℝ => ‖1 + (q.1 : ℂ) * e q.2‖).rpow_const
+    fun _ => Or.inr hp.le
+
+lemma normSq_one_add_mul (r : ℝ) (w : ℂ) (hw : ‖w‖ = 1) :
+    ‖1 + (r : ℂ) * w‖ ^ 2 = 1 + 2 * r * w.re + r ^ 2 := by
+  rw [← Complex.normSq_eq_norm_sq, Complex.normSq_add, Complex.normSq_one, Complex.normSq_mul,
+    Complex.normSq_ofReal, Complex.normSq_eq_norm_sq, hw]
+  simp only [one_mul, map_mul, conj_ofReal, mul_re, ofReal_re, ofReal_im, conj_re, conj_im]
+  ring
+
+/-- `G` is nondecreasing on `[1, ∞)`: pointwise, `|1 + r e(t)|` is nondecreasing for `r ≥ 1`. -/
+lemma Gfun_mono_ge_one {p : ℝ} (hp : 0 < p) {r r' : ℝ} (hr : 1 ≤ r) (hrr' : r ≤ r') :
+    Gfun p r ≤ Gfun p r' := by
+  have hint : ∀ ρ : ℝ, MeasureTheory.Integrable (fun t => ‖1 + (ρ : ℂ) * e t‖ ^ p)
+      (volume.restrict (Set.Icc (0 : ℝ) 1)) := fun ρ =>
+    ((by fun_prop : Continuous fun t => ‖1 + (ρ : ℂ) * e t‖).rpow_const
+      fun _ => Or.inr hp.le).integrableOn_Icc
+  refine integral_mono (hint r) (hint r') fun t => ?_
+  refine Real.rpow_le_rpow (norm_nonneg _) ?_ hp.le
+  have h1 := normSq_one_add_mul r (e t) (norm_e t)
+  have h2 := normSq_one_add_mul r' (e t) (norm_e t)
+  have hre : |(e t).re| ≤ 1 := (abs_re_le_norm _).trans (norm_e t).le
+  rw [abs_le] at hre
+  have : ‖1 + (r : ℂ) * e t‖ ^ 2 ≤ ‖1 + (r' : ℂ) * e t‖ ^ 2 := by
+    rw [h1, h2]; nlinarith
+  exact (pow_le_pow_iff_left₀ (norm_nonneg _) (norm_nonneg _) two_ne_zero).mp this
+
+end Monotone
+
+end Auto
+
+namespace Auto
+
+section Monotone2
+
+/-- `G` is nondecreasing on `[0, ∞)` (§7.2; for `r < 1` by the Taylor series, at `r = 1` by
+continuity, for `r ≥ 1` pointwise). -/
+lemma Gfun_mono {p : ℝ} (hp : 0 < p) {r r' : ℝ} (hr : 0 ≤ r) (hrr' : r ≤ r') :
+    Gfun p r ≤ Gfun p r' := by
+  have hle1 : ∀ ρ, 0 ≤ ρ → ρ ≤ 1 → Gfun p ρ ≤ Gfun p 1 := by
+    intro ρ h0 h1
+    rcases h1.lt_or_eq with h | rfl
+    · have hc : Tendsto (Gfun p) (𝓝[<] 1) (𝓝 (Gfun p 1)) :=
+        ((continuous_Gfun hp).tendsto 1).mono_left nhdsWithin_le_nhds
+      refine ge_of_tendsto hc ?_
+      filter_upwards [Ioo_mem_nhdsLT h] with t ht
+      exact Gfun_mono_lt_one p h0 ht.1.le ht.2
+    · exact le_rfl
+  rcases le_or_gt r' 1 with h' | h'
+  · rcases h'.lt_or_eq with h'' | rfl
+    · exact Gfun_mono_lt_one p hr hrr' h''
+    · exact hle1 r hr hrr'
+  · rcases le_or_gt r 1 with h | h
+    · exact (hle1 r hr h).trans (Gfun_mono_ge_one hp le_rfl h'.le)
+    · exact Gfun_mono_ge_one hp h.le hrr'
+
+/-- Integrals over `[0,1]` of continuous `1`-periodic functions are translation invariant. -/
+lemma integral_Icc_comp_add {f : ℝ → ℝ} (_hf : Continuous f) (hper : Function.Periodic f 1)
+    (c : ℝ) : ∫ t in Set.Icc (0 : ℝ) 1, f (t + c) = ∫ t in Set.Icc (0 : ℝ) 1, f t := by
+  rw [integral_Icc_eq_integral_Ioc, integral_Icc_eq_integral_Ioc,
+    ← intervalIntegral.integral_of_le zero_le_one, ← intervalIntegral.integral_of_le zero_le_one,
+    intervalIntegral.integral_comp_add_right, zero_add,
+    show (1 : ℝ) + c = c + 1 by ring, hper.intervalIntegral_add_eq c 0, zero_add]
+
+lemma e_add_half (t : ℝ) : e (t + 1 / 2) = -e t := by
+  rw [e_add]
+  have : e (1 / 2) = -1 := by
+    rw [e]
+    have : (2 * π * I * ((1 / 2 : ℝ) : ℂ)) = π * I := by push_cast; ring
+    rw [this, Complex.exp_pi_mul_I]
+  rw [this, mul_neg_one]
+
+/-- **Lemma of §7.2** (after Prop 7.2). For `p > 0`, `a ∈ ℂ` and real `b` with `|b| ≤ B`,
+`∫_0^1 |a + b e(t)|^p dt ≤ ∫_0^1 |a + B e(t)|^p dt`. (The source states `0 ≤ b ≤ B`; negative
+`b` reduces to this by `t ↦ t + 1/2`.) -/
+theorem lemma_7_3 {p : ℝ} (hp : 0 < p) (a : ℂ) {b B : ℝ} (hb : |b| ≤ B) :
+    ∫ t in Set.Icc (0 : ℝ) 1, ‖a + (b : ℂ) * e t‖ ^ p ≤
+      ∫ t in Set.Icc (0 : ℝ) 1, ‖a + (B : ℂ) * e t‖ ^ p := by
+  have hcont : ∀ β : ℝ, Continuous fun t => ‖a + (β : ℂ) * e t‖ ^ p := fun β =>
+    (by fun_prop : Continuous fun t => ‖a + (β : ℂ) * e t‖).rpow_const fun _ => Or.inr hp.le
+  have hper : ∀ β : ℝ, Function.Periodic (fun t => ‖a + (β : ℂ) * e t‖ ^ p) 1 := by
+    intro β t
+    simp only
+    rw [show (1 : ℝ) = ((1 : ℤ) : ℝ) by norm_num, e_add_intCast]
+  -- reduce to `0 ≤ b`
+  have hb' : ∫ t in Set.Icc (0 : ℝ) 1, ‖a + (b : ℂ) * e t‖ ^ p =
+      ∫ t in Set.Icc (0 : ℝ) 1, ‖a + ((|b| : ℝ) : ℂ) * e t‖ ^ p := by
+    rcases le_or_gt 0 b with h | h
+    · rw [abs_of_nonneg h]
+    · rw [← integral_Icc_comp_add (hcont |b|) (hper |b|) (1 / 2)]
+      congr 1
+      funext t
+      rw [e_add_half, abs_of_neg h]
+      push_cast
+      ring_nf
+  rw [hb']
+  have hB : 0 ≤ B := (abs_nonneg b).trans hb
+  rcases eq_or_ne a 0 with rfl | ha
+  · simp only [zero_add, norm_mul, norm_e, mul_one, norm_real, Real.norm_eq_abs, abs_abs,
+      abs_of_nonneg hB]
+    rw [setIntegral_const, setIntegral_const]
+    gcongr
+  -- `a = |a| e(θ)`
+  set θ := arg a / (2 * π)
+  have haθ : a = (‖a‖ : ℂ) * e θ := by
+    rw [e]
+    have : (2 * π * I * ((arg a / (2 * π) : ℝ) : ℂ)) = (arg a : ℂ) * I := by
+      push_cast; field_simp
+    rw [this]
+    exact (Complex.norm_mul_exp_arg_mul_I a).symm
+  have hna : 0 < ‖a‖ := norm_pos_iff.mpr ha
+  have key : ∀ β : ℝ, ∫ t in Set.Icc (0 : ℝ) 1, ‖a + (β : ℂ) * e t‖ ^ p =
+      ‖a‖ ^ p * Gfun p (β / ‖a‖) := by
+    intro β
+    have hpt : ∀ t, ‖a + (β : ℂ) * e t‖ ^ p =
+        ‖a‖ ^ p * ‖1 + ((β / ‖a‖ : ℝ) : ℂ) * e (t + -θ)‖ ^ p := by
+      intro t
+      have : a + (β : ℂ) * e t =
+          ((‖a‖ : ℝ) : ℂ) * e θ * (1 + ((β / ‖a‖ : ℝ) : ℂ) * e (t + -θ)) := by
+        rw [e_add, e_neg]
+        have hc : e θ * conj (e θ) = 1 := by
+          rw [Complex.mul_conj, Complex.normSq_eq_norm_sq, norm_e]; simp
+        have hna' : ((‖a‖ : ℝ) : ℂ) ≠ 0 := by exact_mod_cast hna.ne'
+        conv_lhs => rw [haθ]
+        push_cast
+        field_simp
+        linear_combination (↑β * e t) * hc.symm
+      rw [this, norm_mul, norm_mul, norm_e, mul_one, norm_real, Real.norm_of_nonneg (norm_nonneg _),
+        Real.mul_rpow (norm_nonneg _) (norm_nonneg _)]
+    simp_rw [hpt]
+    rw [integral_const_mul, Gfun]
+    congr 1
+    have hc' : Continuous fun t => ‖1 + ((β / ‖a‖ : ℝ) : ℂ) * e t‖ ^ p :=
+      (by fun_prop : Continuous fun t => ‖1 + ((β / ‖a‖ : ℝ) : ℂ) * e t‖).rpow_const
+        fun _ => Or.inr hp.le
+    have hper' : Function.Periodic (fun t => ‖1 + ((β / ‖a‖ : ℝ) : ℂ) * e t‖ ^ p) 1 := by
+      intro t
+      simp only
+      rw [show (1 : ℝ) = ((1 : ℤ) : ℝ) by norm_num, e_add_intCast]
+    exact integral_Icc_comp_add hc' hper' (-θ)
+  rw [key, key]
+  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+  exact Gfun_mono hp (div_nonneg (abs_nonneg b) hna.le)
+    (div_le_div_of_nonneg_right hb hna.le)
+
+end Monotone2
+
+end Auto
+
+namespace Auto
+
+/-! ## §7.2: the standard simplex `{0, e_0, …, e_k}` -/
+
+section StdSimplex
+
+/-- `c_0 + ∑_j c_j e(x_j)` on `[0,1]^{k+1}`. -/
+def stdSum {k : ℕ} (c₀ : ℝ) (c : Fin (k + 1) → ℝ) (x : Fin (k + 1) → ℝ) : ℂ :=
+  c₀ + ∑ j, (c j : ℂ) * e (x j)
+
+lemma integral_cube_succ {k : ℕ} {F : ℝ × (Fin k → ℝ) → ℝ} :
+    ∫ x, F (x 0, fun j => x j.succ) ∂cube (k + 1) =
+      ∫ z, F z ∂(volume.restrict (Set.Icc (0 : ℝ) 1)).prod (cube k) := by
+  rw [cube_eq_pi, cube_eq_pi]
+  have h := (measurePreserving_piFinSuccAbove
+    (fun _ : Fin (k + 1) => volume.restrict (Set.Icc (0 : ℝ) 1)) 0).integral_comp' (g := F)
+  exact h
+
+/-- The step in the proof of Prop 7.2 on the standard simplex: increasing the coefficient of
+`e(x_0)` from `|c_0|` to `c'_0` does not decrease `∫ |c₀ + ∑ c_j e(x_j)|^p`. -/
+lemma integral_stdSum_mono {k : ℕ} {p : ℝ} (hp : 0 < p) (c₀ : ℝ) (c c' : Fin (k + 1) → ℝ)
+    (hcc' : ∀ j, j ≠ 0 → c j = c' j) (h0 : |c 0| ≤ c' 0) :
+    ∫ x, ‖stdSum c₀ c x‖ ^ p ∂cube (k + 1) ≤ ∫ x, ‖stdSum c₀ c' x‖ ^ p ∂cube (k + 1) := by
+  set W : (Fin k → ℝ) → ℂ := fun y => c₀ + ∑ j : Fin k, (c j.succ : ℂ) * e (y j)
+  have hW' : ∀ y, W y = c₀ + ∑ j : Fin k, (c' j.succ : ℂ) * e (y j) := by
+    intro y
+    simp only [W]
+    congr 1
+    exact sum_congr rfl fun j _ => by rw [hcc' j.succ (Fin.succ_ne_zero j)]
+  set H : ℝ → ℝ × (Fin k → ℝ) → ℝ := fun β z => ‖W z.2 + (β : ℂ) * e z.1‖ ^ p
+  have hsplit : ∀ (d : Fin (k + 1) → ℝ), (∀ j, j ≠ 0 → d j = c j) →
+      ∀ x, ‖stdSum c₀ d x‖ ^ p = H (d 0) (x 0, fun j => x j.succ) := by
+    intro d hd x
+    simp only [H, stdSum, W, Fin.sum_univ_succ]
+    congr 2
+    rw [add_comm (_ * _), ← add_assoc]
+    congr 2
+    exact sum_congr rfl fun j _ => by rw [hd j.succ (Fin.succ_ne_zero j)]
+  rw [show (fun x => ‖stdSum c₀ c x‖ ^ p) = fun x => H (c 0) (x 0, fun j => x j.succ) from
+      funext (hsplit c fun _ _ => rfl),
+    show (fun x => ‖stdSum c₀ c' x‖ ^ p) = fun x => H (c' 0) (x 0, fun j => x j.succ) from
+      funext (hsplit c' fun j hj => (hcc' j hj).symm),
+    integral_cube_succ, integral_cube_succ]
+  -- integrability on the product
+  have hHc : ∀ β, Continuous (H β) := fun β =>
+    (by fun_prop : Continuous fun z : ℝ × (Fin k → ℝ) => ‖W z.2 + (β : ℂ) * e z.1‖).rpow_const
+      fun _ => Or.inr hp.le
+  have hHint : ∀ β, Integrable (H β) ((volume.restrict (Set.Icc (0 : ℝ) 1)).prod (cube k)) := by
+    intro β
+    refine Integrable.of_bound (hHc β).aestronglyMeasurable
+      ((|c₀| + ∑ j : Fin k, |c j.succ| + |β|) ^ p) (Eventually.of_forall fun z => ?_)
+    rw [Real.norm_of_nonneg (by positivity)]
+    refine Real.rpow_le_rpow (norm_nonneg _) ?_ hp.le
+    calc ‖W z.2 + (β : ℂ) * e z.1‖ ≤ ‖W z.2‖ + ‖(β : ℂ) * e z.1‖ := norm_add_le _ _
+      _ ≤ (|c₀| + ∑ j : Fin k, |c j.succ|) + |β| := by
+          gcongr
+          · simp only [W]
+            refine (norm_add_le _ _).trans ?_
+            rw [norm_real, Real.norm_eq_abs]
+            gcongr
+            refine (norm_sum_le _ _).trans (le_of_eq ?_)
+            exact sum_congr rfl fun j _ => by rw [norm_mul, norm_e, mul_one, norm_real,
+              Real.norm_eq_abs]
+          · rw [norm_mul, norm_e, mul_one, norm_real, Real.norm_eq_abs]
+  rw [integral_prod_symm _ (hHint _), integral_prod_symm _ (hHint _)]
+  refine integral_mono (hHint _).integral_prod_right (hHint _).integral_prod_right fun y => ?_
+  simp only [H]
+  have := lemma_7_3 hp (W y) h0
+  simp_rw [hW'] at this ⊢
+  exact this
+
+end StdSimplex
+
+end Auto
+
+namespace Auto
+
+section Prop72Step
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- The standard simplex `{0, e_0, …, e_k}` in `ℤ^{k+1}`. -/
+def stdSupp (k : ℕ) : Finset (Fin (k + 1) → ℤ) := insert 0 (univ.image fun j => Pi.single j 1)
+
+lemma single_ne_zero {k : ℕ} (j : Fin (k + 1)) : (Pi.single j 1 : Fin (k + 1) → ℤ) ≠ 0 := by
+  intro h
+  have := congr_fun h j
+  simp at this
+
+lemma single_injective {k : ℕ} : Function.Injective fun j : Fin (k + 1) =>
+    (Pi.single j 1 : Fin (k + 1) → ℤ) := by
+  intro i j h
+  by_contra hij
+  have := congr_fun h i
+  simp [hij] at this
+
+lemma dot_single {k : ℕ} (j : Fin (k + 1)) (x : Fin (k + 1) → ℝ) :
+    dot (Pi.single j 1) x = x j := by
+  simp [dot, Pi.single_apply]
+
+lemma expSum_stdSupp {k : ℕ} (γ : (Fin (k + 1) → ℤ) → ℝ) (x : Fin (k + 1) → ℝ) :
+    expSum (stdSupp k) γ x = stdSum (γ 0) (fun j => γ (Pi.single j 1)) x := by
+  rw [expSum, stdSupp, sum_insert, sum_image fun i _ j _ h => single_injective h, stdSum,
+    dot_zero, e_zero, mul_one]
+  · simp_rw [dot_single]
+  · simp only [mem_image, mem_univ, true_and, not_exists]
+    exact fun j h => single_ne_zero j h
+
+/-- The step in the proof of Prop 7.2: on an affinely independent finite `s`, replacing one
+coefficient `c_q` by `c'_q ≥ |c_q|` does not decrease the `L^p` norm. -/
+lemma eLpNorm_step (s : Finset (Fin d → ℤ))
+    (hs : AffineIndependent ℤ ((↑) : (↑s : Set (Fin d → ℤ)) → Fin d → ℤ)) {q : Fin d → ℤ}
+    (hq : q ∈ s) (c c' : (Fin d → ℤ) → ℝ) (hcc' : ∀ n ∈ s, n ≠ q → c n = c' n)
+    (h0 : |c q| ≤ c' q) {p : ℝ} (hp : 0 < p) :
+    eLpNorm (expSum s c) (ENNReal.ofReal p) (cube d) ≤
+      eLpNorm (expSum s c') (ENNReal.ofReal p) (cube d) := by
+  by_cases hsq : ∃ nstar ∈ s, nstar ≠ q
+  swap
+  · -- `s = {q}`
+    push Not at hsq
+    have hs1 : s = {q} := eq_singleton_iff_unique_mem.mpr ⟨hq, hsq⟩
+    subst hs1
+    refine eLpNorm_mono (continuous_expSum _ _).aestronglyMeasurable fun x => ?_
+    simp only [expSum, sum_singleton, norm_mul, norm_e, mul_one, norm_real, Real.norm_eq_abs]
+    exact h0.trans (le_abs_self _)
+  obtain ⟨nstar, hns, hnq⟩ := hsq
+  set t := (s.erase nstar).erase q
+  set k := t.card
+  have hqt : q ∉ t := by simp [t]
+  set g : Fin (k + 1) → Fin d → ℤ := Fin.cons q fun j => (t.equivFin.symm j : Fin d → ℤ)
+  have hgs : ∀ j, g j ∈ s := by
+    intro j
+    refine Fin.cases ?_ (fun j => ?_) j
+    · exact hq
+    · have := (t.equivFin.symm j).2
+      simp only [t, mem_erase] at this
+      exact this.2.2
+  have hgn : ∀ j, g j ≠ nstar := by
+    intro j
+    refine Fin.cases ?_ (fun j => ?_) j
+    · exact hnq.symm
+    · have := (t.equivFin.symm j).2
+      simp only [t, mem_erase] at this
+      exact this.2.1
+  have hg0 : ∀ j : Fin k, g j.succ ≠ g 0 := fun j h =>
+    hqt (by rw [show q = g 0 from rfl, ← h]; exact (t.equivFin.symm j).2)
+  have hginj : Function.Injective g := by
+    intro i j h
+    cases i using Fin.cases with
+    | zero =>
+      cases j using Fin.cases with
+      | zero => rfl
+      | succ j' => exact absurd h.symm (hg0 j')
+    | succ i' =>
+      cases j using Fin.cases with
+      | zero => exact absurd h (hg0 i')
+      | succ j' =>
+        congr 1
+        exact t.equivFin.symm.injective (Subtype.ext h)
+  set A : Matrix (Fin d) (Fin (k + 1)) ℤ := Matrix.of fun i j => g j i - nstar i
+  have hAcol : ∀ j, A.col j = g j - nstar := fun j => by funext i; rfl
+  have hAinj : Function.Injective A.mulVec := by
+    rw [injective_mulVec_iff]
+    have hli := (affineIndependent_iff_linearIndependent_vsub ℤ _ ⟨nstar, hns⟩).mp hs
+    let emb : Fin (k + 1) → { x : (↑s : Set (Fin d → ℤ)) // x ≠ ⟨nstar, hns⟩ } :=
+      fun j => ⟨⟨g j, hgs j⟩, fun h => hgn j (congr_arg Subtype.val h)⟩
+    have hemb : Function.Injective emb := fun i j h =>
+      hginj (congr_arg (fun x => (x.1 : Fin d → ℤ)) h)
+    have := hli.comp emb hemb
+    convert this using 1
+    funext j
+    simp [emb, hAcol]
+  have hA : A.rank = k + 1 := (rank_eq_iff_injective A).mpr hAinj
+  set φ : (Fin (k + 1) → ℤ) → Fin d → ℤ := fun n' => nstar + A *ᵥ n'
+  have hφsingle : ∀ j, φ (Pi.single j 1) = g j := by
+    intro j
+    simp only [φ, mulVec_single_one, hAcol]
+    abel
+  have hφ0 : φ 0 = nstar := by simp [φ]
+  have himg : (stdSupp k).image φ = s := by
+    ext n
+    simp only [stdSupp, image_insert, mem_insert, mem_image, mem_univ, true_and, hφ0]
+    constructor
+    · rintro (rfl | ⟨_, ⟨j, rfl⟩, rfl⟩)
+      · exact hns
+      · rw [hφsingle]; exact hgs j
+    · intro hn
+      by_cases h1 : n = nstar
+      · exact Or.inl h1
+      right
+      by_cases h2 : n = q
+      · exact ⟨_, ⟨0, rfl⟩, by rw [hφsingle, h2]; rfl⟩
+      · have hnt : n ∈ t := by simp [t, h1, h2, hn]
+        obtain ⟨j, hj⟩ : ∃ j, t.equivFin.symm j = ⟨n, hnt⟩ :=
+          ⟨t.equivFin ⟨n, hnt⟩, by simp⟩
+        refine ⟨_, ⟨j.succ, rfl⟩, ?_⟩
+        rw [hφsingle]
+        simp [g, hj]
+  have hL : ∀ c'' : (Fin d → ℤ) → ℝ, eLpNorm (expSum s c'') (ENNReal.ofReal p) (cube d) =
+      ENNReal.ofReal ((∫ x, ‖stdSum (c'' nstar) (fun j => c'' (g j)) x‖ ^ p ∂cube (k + 1)) ^
+        (1 / p)) := by
+    intro c''
+    have := lemma_3_3 A hA nstar (stdSupp k) c'' (ENNReal.ofReal p)
+    rw [himg] at this
+    rw [this, eLpNorm_cube_eq hp (continuous_expSum _ _)]
+    have hφs' : ∀ j, nstar + A *ᵥ Pi.single j 1 = g j := hφsingle
+    congr 3
+    funext x
+    rw [expSum_stdSupp]
+    simp only [mulVec_zero, add_zero, hφs']
+  rw [hL, hL, hcc' nstar hns hnq]
+  refine ENNReal.ofReal_le_ofReal (Real.rpow_le_rpow (integral_nonneg fun _ => by positivity)
+    ?_ (by positivity))
+  refine integral_stdSum_mono hp _ _ _ (fun j hj => ?_) h0
+  refine hcc' (g j) (hgs j) ?_
+  intro h
+  exact hj (hginj (h.trans rfl))
+
+end Prop72Step
+
+end Auto
+
+namespace Auto
+
+section Prop72
+
+variable {d : ℕ}
+
+/-- **Proposition 7.2** (`prop_characterize`). A nonempty affinely independent `Γ ⊆ ℤ^d`
+satisfies the strict majorant property on `L^p([0,1]^d)` for every `p > 0`. -/
+theorem prop_7_2 {Γ : Set (Fin d → ℤ)} (_hΓ : Γ.Nonempty)
+    (hind : AffineIndependent ℤ ((↑) : Γ → Fin d → ℤ)) {p : ℝ} (hp : 0 < p) :
+    StrictMajorantProperty d Γ p := by
+  intro s hsΓ a A haA
+  have hs : AffineIndependent ℤ ((↑) : (↑s : Set (Fin d → ℤ)) → Fin d → ℤ) := hind.mono hsΓ
+  -- change the coefficients one at a time
+  have key : ∀ T : Finset (Fin d → ℤ), T ⊆ s →
+      eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d) ≤
+        eLpNorm (expSum s fun n => if n ∈ T then A n else a n) (ENNReal.ofReal p) (cube d) := by
+    intro T
+    induction T using Finset.induction_on with
+    | empty => intro _; simp
+    | insert q T hqT ih =>
+      intro hTs
+      have hqs : q ∈ s := hTs (mem_insert_self q T)
+      refine (ih ((subset_insert q T).trans hTs)).trans ?_
+      refine eLpNorm_step s hs hqs _ _ (fun n _ hnq => ?_) ?_ hp
+      · simp [mem_insert, hnq]
+      · simp only [hqT, ite_false, mem_insert_self, ite_true]
+        exact haA q hqs
+  have := key s subset_rfl
+  rwa [expSum_congr (fun n hn => ite_eq_left hn)] at this
+
+end Prop72
+
+end Auto
+
+namespace Auto
+
+/-! ## Theorems 1.1 and 1.2 -/
+
+section MainThms
+
+open Matrix
+
+variable {d : ℕ}
+
+/-- Transfer of a strict majorant violation along `Γ = n_* + AΓ'` (Lemma 3.3). -/
+lemma transfer_violation {d' : ℕ} (A : Matrix (Fin d) (Fin d') ℤ) (hA : A.rank = d')
+    (nstar : Fin d → ℤ) {Γ' : Set (Fin d' → ℤ)} {I : Set ℝ}
+    (h : ∃ s' : Finset (Fin d' → ℤ), (↑s' : Set (Fin d' → ℤ)) ⊆ Γ' ∧
+      ∃ a' : (Fin d' → ℤ) → ℝ, ∀ p ∈ I,
+        eLpNorm (expSum s' fun n => |a' n|) (ENNReal.ofReal p) (cube d') <
+          eLpNorm (expSum s' a') (ENNReal.ofReal p) (cube d')) :
+    ∃ s : Finset (Fin d → ℤ), (↑s : Set (Fin d → ℤ)) ⊆ (fun n' => nstar + A *ᵥ n') '' Γ' ∧
+      ∃ a : (Fin d → ℤ) → ℝ, ∀ p ∈ I,
+        eLpNorm (expSum s fun n => |a n|) (ENNReal.ofReal p) (cube d) <
+          eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d) := by
+  obtain ⟨s', hs', a', ha'⟩ := h
+  have hinj := (rank_eq_iff_injective A).mp hA
+  set φ : (Fin d' → ℤ) → Fin d → ℤ := fun n' => nstar + A *ᵥ n'
+  have hφ : Function.Injective φ := fun y z h => hinj (add_left_cancel h)
+  set a : (Fin d → ℤ) → ℝ := Function.extend φ a' 0
+  have ha : ∀ n', a (φ n') = a' n' := fun n' => hφ.extend_apply _ _ _
+  refine ⟨s'.image φ, ?_, a, fun p hp => ?_⟩
+  · rw [coe_image]; exact Set.image_mono hs'
+  have h1 := lemma_3_3 A hA nstar s' a (ENNReal.ofReal p)
+  have h2 := lemma_3_3 A hA nstar s' (fun n => |a n|) (ENNReal.ofReal p)
+  rw [h1, h2]
+  have e1 : (fun n' => a (nstar + A *ᵥ n')) = a' := funext ha
+  have e2 : (fun n' => |a (nstar + A *ᵥ n')|) = fun n' => |a' n'| := funext fun n' => by
+    rw [show nstar + A *ᵥ n' = φ n' from rfl, ha]
+  rw [e1, e2]
+  exact ha' p hp
+
+/-- A set with two distinct points has affine dimension at least `1`. -/
+lemma one_le_affDim {Γ : Set (Fin d → ℤ)} {x y : Fin d → ℤ} (hx : x ∈ Γ) (hy : y ∈ Γ)
+    (hxy : x ≠ y) : 1 ≤ affDim Γ := by
+  have : AffineIndependent ℤ ![x, y] := by
+    rw [affineIndependent_castQ_iff]
+    have e : castQ ∘ ![x, y] = ![castQ x, castQ y] := by
+      funext i; fin_cases i <;> rfl
+    rw [e]
+    exact affineIndependent_of_ne ℚ (castQ_injective.ne hxy)
+  refine le_affDim_of_affineIndependent this fun i => ?_
+  fin_cases i <;> simpa
+
+/-- The full-dimensional reduction behind Theorem 1.1: a nonempty, not affinely independent
+`Γ` violates the strict majorant property on some `(2m, 2m+2)`. -/
+theorem violation_of_not_affineIndependent (Γ : Set (Fin d → ℤ)) (hΓ : Γ.Nonempty)
+    (hnot : ¬ AffineIndependent ℤ ((↑) : Γ → Fin d → ℤ)) :
+    ∃ m : ℕ, ∃ s : Finset (Fin d → ℤ), (↑s : Set (Fin d → ℤ)) ⊆ Γ ∧
+      ∃ a : (Fin d → ℤ) → ℝ, ∀ p ∈ Set.Ioo (2 * (m : ℝ)) (2 * m + 2),
+        eLpNorm (expSum s fun n => |a n|) (ENNReal.ofReal p) (cube d) <
+          eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d) := by
+  obtain ⟨nstar, -, A, hA, Γ', hdim', hcard', himg⟩ := prop_2_1 hΓ
+  have hΓ'ne : Γ'.Nonempty := by
+    rw [himg] at hΓ
+    exact hΓ.of_image
+  -- `Γ'` is not affinely independent either (cardinality criterion)
+  have hnot' : ¬ AffineIndependent ℤ ((↑) : Γ' → Fin (affDim Γ) → ℤ) := by
+    rw [affineIndependent_iff_encard hΓ'ne, hcard', hdim', ← affineIndependent_iff_encard hΓ]
+    exact hnot
+  -- `d' ≥ 1`
+  have hex := exists_affineIndependent_of_affDim hΓ'ne
+  rw [hdim'] at hex
+  obtain ⟨q, hq, hqΓ⟩ := hex
+  obtain ⟨y, hyΓ, hyq⟩ : ∃ y ∈ Γ', y ∉ Set.range q := by
+    by_contra h
+    push Not at h
+    have heq : Set.range q = Γ' :=
+      Set.Subset.antisymm (by rintro _ ⟨i, rfl⟩; exact hqΓ i) h
+    apply hnot'
+    have := hq.range
+    rw [heq] at this
+    exact this
+  have hd' : 1 ≤ affDim Γ := by
+    have h1 := one_le_affDim (hqΓ 0) hyΓ (fun h => hyq ⟨0, h⟩)
+    rwa [hdim'] at h1
+  have hS : ∃ S ⊆ Γ', S ≠ Γ' ∧ affDim S = affDim Γ := by
+    refine ⟨Set.range q, by rintro _ ⟨i, rfl⟩; exact hqΓ i, fun h => hyq (h ▸ hyΓ), ?_⟩
+    exact le_antisymm (affDim_le _) (le_affDim_of_affineIndependent hq fun i => ⟨i, rfl⟩)
+  obtain ⟨m, h⟩ := thm_3_1 hd' Γ' hS
+  obtain ⟨s, hs, a, ha⟩ := transfer_violation A hA nstar h
+  exact ⟨m, s, himg ▸ hs, a, ha⟩
+
+/-- **Theorem 1.1** (`thm_d2`). Fix `d ≥ 1`. A nonempty `Γ ⊆ ℤ^d` satisfies the strict
+majorant property on `L^p([0,1]^d)` for all `p > 0` iff `Γ` is affinely independent.
+Furthermore, if `Γ` is not affinely independent, there are an integer `m ≥ 0` and real
+coefficients `(a_n)_{n ∈ Γ}` (finitely supported) such that for every `p ∈ (2m, 2m+2)`,
+`‖∑ |a_n| e(n·x)‖_{L^p([0,1]^d)} < ‖∑ a_n e(n·x)‖_{L^p([0,1]^d)}`. In particular this holds for
+every `Γ` of cardinality at least `d + 2`. -/
+theorem thm_1_1 (hd : 1 ≤ d) (Γ : Set (Fin d → ℤ)) (hΓ : Γ.Nonempty) :
+    ((∀ p : ℝ, 0 < p → StrictMajorantProperty d Γ p) ↔
+        AffineIndependent ℤ ((↑) : Γ → Fin d → ℤ)) ∧
+      (¬ AffineIndependent ℤ ((↑) : Γ → Fin d → ℤ) →
+        ∃ m : ℕ, ∃ s : Finset (Fin d → ℤ), (↑s : Set (Fin d → ℤ)) ⊆ Γ ∧
+          ∃ a : (Fin d → ℤ) → ℝ, ∀ p ∈ Set.Ioo (2 * (m : ℝ)) (2 * m + 2),
+            eLpNorm (expSum s fun n => |a n|) (ENNReal.ofReal p) (cube d) <
+              eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d)) ∧
+      (((d + 2 : ℕ) : ℕ∞) ≤ Γ.encard →
+        ∃ m : ℕ, ∃ s : Finset (Fin d → ℤ), (↑s : Set (Fin d → ℤ)) ⊆ Γ ∧
+          ∃ a : (Fin d → ℤ) → ℝ, ∀ p ∈ Set.Ioo (2 * (m : ℝ)) (2 * m + 2),
+            eLpNorm (expSum s fun n => |a n|) (ENNReal.ofReal p) (cube d) <
+              eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d)) := by
+  have _ := hd
+  have hcard : ((d + 2 : ℕ) : ℕ∞) ≤ Γ.encard → ¬ AffineIndependent ℤ ((↑) : Γ → Fin d → ℤ) := by
+    intro h hind
+    rw [affineIndependent_iff_encard hΓ] at hind
+    rw [hind] at h
+    have := affDim_le Γ
+    have h' : ((d + 2 : ℕ) : ℕ∞) ≤ ((affDim Γ + 1 : ℕ) : ℕ∞) := by exact_mod_cast h
+    have := ENat.natCast_le_natCast.mp h'
+    omega
+  refine ⟨⟨fun hall => ?_, fun hind p hp => prop_7_2 hΓ hind hp⟩,
+    violation_of_not_affineIndependent Γ hΓ,
+    fun h => violation_of_not_affineIndependent Γ hΓ (hcard h)⟩
+  by_contra hnot
+  obtain ⟨m, s, hs, a, ha⟩ := violation_of_not_affineIndependent Γ hΓ hnot
+  have hp : (2 * (m : ℝ) + 1) ∈ Set.Ioo (2 * (m : ℝ)) (2 * m + 2) := by
+    constructor <;> linarith
+  have h1 := ha _ hp
+  have h2 := hall (2 * (m : ℝ) + 1) (by positivity) s hs a (fun n => |a n|) (fun n _ => le_rfl)
+  exact absurd h2 (not_le.mpr h1)
+
+/-- **Theorem 1.2** (`thm_infinite`). Fix `d ≥ 1`. If `Γ ⊆ ℤ^d` is infinite, then for
+infinitely many positive integers `m` there are real (finitely supported) coefficients `a_n`
+such that for every `p ∈ (2m, 2m+2)`,
+`‖∑ |a_n| e(n·x)‖_{L^p([0,1]^d)} < ‖∑ a_n e(n·x)‖_{L^p([0,1]^d)}`. -/
+theorem thm_1_2 (hd : 1 ≤ d) (Γ : Set (Fin d → ℤ)) (hΓ : Γ.Infinite) :
+    {m : ℕ | 0 < m ∧ ∃ s : Finset (Fin d → ℤ), (↑s : Set (Fin d → ℤ)) ⊆ Γ ∧
+      ∃ a : (Fin d → ℤ) → ℝ, ∀ p ∈ Set.Ioo (2 * (m : ℝ)) (2 * m + 2),
+        eLpNorm (expSum s fun n => |a n|) (ENNReal.ofReal p) (cube d) <
+          eLpNorm (expSum s a) (ENNReal.ofReal p) (cube d)}.Infinite := by
+  have _ := hd
+  obtain ⟨nstar, -, A, hA, Γ', hdim', hcard', himg⟩ := prop_2_1 hΓ.nonempty
+  have hΓ'inf : Γ'.Infinite := by
+    rw [← Set.encard_eq_top_iff, hcard', Set.encard_eq_top_iff]; exact hΓ
+  have habun : AffinelyAbundant Γ' := (prop_2_2 Γ').mpr ⟨hΓ'inf, hdim'⟩
+  obtain ⟨x, hx, y, hy, hxy⟩ := hΓ'inf.nontrivial
+  have hd' : 1 ≤ affDim Γ := by
+    have h1 := one_le_affDim hx hy hxy
+    rwa [hdim'] at h1
+  refine Set.Infinite.mono (fun m hm => ?_) (thm_3_2 hd' Γ' habun)
+  obtain ⟨hm0, h⟩ := hm
+  obtain ⟨s, hs, a, ha⟩ := transfer_violation A hA nstar h
+  exact ⟨hm0, s, himg ▸ hs, a, ha⟩
+
+end MainThms
+
+end Auto
+
+namespace Auto
+
+/-! ## §6.1: Vandermonde computations for the moment curve -/
+
+section Vandermonde
+
+open Matrix
+
+lemma prod_range_ite_gt (i : ℕ) : ∀ n, i ≤ n →
+    ∏ b ∈ range (n + 1), (if i < b then ((b : ℤ) - i) else 1) = ((n - i).factorial : ℤ) := by
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base =>
+    rw [Nat.sub_self, Nat.factorial_zero, Nat.cast_one]
+    exact prod_eq_one fun b hb => by
+      rw [ite_eq_right (by have := mem_range.mp hb; omega)]
+  | succ n hin ih =>
+    rw [prod_range_succ, ih, ite_eq_left (by omega), show n + 1 - i = (n - i) + 1 by omega,
+      Nat.factorial_succ]
+    push_cast
+    rw [Nat.cast_sub hin]
+    ring
+
+lemma prod_range_sub (i : ℕ) : ∏ a ∈ range i, ((i : ℤ) - a) = (i.factorial : ℤ) := by
+  induction i with
+  | zero => simp
+  | succ i ih =>
+    rw [prod_range_succ', Nat.factorial_succ]
+    push_cast
+    simp only [add_sub_add_right_eq_sub, sub_zero]
+    rw [ih]
+    ring
+
+lemma prod_range_ite_lt (i n : ℕ) (h : i ≤ n) :
+    ∏ a ∈ range (n + 1), (if a < i then ((i : ℤ) - a) else 1) = (i.factorial : ℤ) := by
+  rw [← prod_range_mul_prod_Ico _ (show i ≤ n + 1 by omega)]
+  rw [prod_congr rfl fun a ha => ite_eq_left (mem_range.mp ha), prod_range_sub]
+  rw [prod_eq_one fun a ha => ite_eq_right (by have := (mem_Ico.mp ha).1; omega), mul_one]
+
+lemma prod_Ioi_eq_prod_ite {n : ℕ} (f : Fin n → Fin n → ℤ) (a : Fin n) :
+    ∏ b ∈ Ioi a, f a b = ∏ b, (if a < b then f a b else 1) := by
+  rw [← prod_filter]
+  congr 1
+  ext b
+  simp
+
+/-- The Vandermonde determinant of `{0, …, d} \ {i}` times `i! (d-i)!` is `sf(d)`. -/
+lemma det_vandermonde_succAbove (d : ℕ) (i : Fin (d + 1)) :
+    (vandermonde fun j : Fin d => ((i.succAbove j : ℕ) : ℤ)).det *
+        (((i : ℕ).factorial : ℤ) * ((d - i).factorial : ℤ)) = d.superFactorial := by
+  have hfull := det_vandermonde_id_eq_superFactorial (R := ℤ) d
+  rw [det_vandermonde] at hfull
+  rw [det_vandermonde]
+  set g : Fin (d + 1) → Fin (d + 1) → ℤ := fun a b => if a < b then ((b : ℕ) : ℤ) - (a : ℕ) else 1
+  have hfull' : ∏ a, ∏ b, g a b = d.superFactorial := by
+    rw [← hfull]
+    refine prod_congr rfl fun a _ => ?_
+    rw [prod_Ioi_eq_prod_ite (fun a b : Fin (d + 1) => ((b : ℕ) : ℤ) - (a : ℕ))]
+  rw [Fin.prod_univ_succAbove _ i] at hfull'
+  rw [show (∏ a', ∏ b, g (i.succAbove a') b) =
+      ∏ a', (g (i.succAbove a') i * ∏ b', g (i.succAbove a') (i.succAbove b')) from
+    prod_congr rfl fun a' _ => Fin.prod_univ_succAbove _ i] at hfull'
+  rw [prod_mul_distrib] at hfull'
+  -- the three factors
+  have h1 : ∏ b, g i b = ((d - i).factorial : ℤ) := by
+    have := Fin.prod_univ_eq_prod_range (fun b => if (i : ℕ) < b then ((b : ℤ) - (i : ℕ)) else 1)
+      (d + 1)
+    rw [prod_range_ite_gt i d (Nat.lt_succ_iff.mp i.2)] at this
+    rw [← this]
+    refine prod_congr rfl fun b _ => ?_
+    simp only [g, Fin.lt_def]
+  have h2 : ∏ a', g (i.succAbove a') i = ((i : ℕ).factorial : ℤ) := by
+    have h0 := Fin.prod_univ_succAbove (fun a => g a i) i
+    simp only [g, lt_irrefl, ite_false, one_mul] at h0
+    simp only [g]
+    rw [← h0]
+    have := Fin.prod_univ_eq_prod_range (fun a => if a < (i : ℕ) then (((i : ℕ) : ℤ) - a) else 1)
+      (d + 1)
+    rw [prod_range_ite_lt i d (Nat.lt_succ_iff.mp i.2)] at this
+    rw [← this]
+    refine prod_congr rfl fun a _ => ?_
+    simp only [Fin.lt_def]
+  have h3 : ∏ a', ∏ b', g (i.succAbove a') (i.succAbove b') =
+      ∏ a' : Fin d, ∏ b' ∈ Ioi a', (((i.succAbove b' : ℕ) : ℤ) - (i.succAbove a' : ℕ)) := by
+    refine prod_congr rfl fun a' _ => ?_
+    rw [prod_Ioi_eq_prod_ite (fun a b : Fin d => (((i.succAbove b : ℕ) : ℤ) - (i.succAbove a : ℕ)))]
+    refine prod_congr rfl fun b' _ => ?_
+    simp only [g, Fin.succAbove_lt_succAbove_iff]
+  rw [h1, h2, h3] at hfull'
+  rw [← hfull']
+  ring
+
+end Vandermonde
+
+end Auto
+
+namespace Auto
+
+/-! ## §6.1: Lemma 6.1 -/
+
+section Moment
+
+open Matrix
+
+/-- The moment curve `γ(t) = (t, t², …, t^d)` at integer `t`. -/
+def momentCurve (d : ℕ) (t : ℤ) : Fin d → ℤ := fun j => t ^ ((j : ℕ) + 1)
+
+/-- The points `n_i = γ(k + i)`, `0 ≤ i ≤ d`. -/
+def momentPts (d k : ℕ) : Fin (d + 1) → Fin d → ℤ := fun i => momentCurve d ((k : ℤ) + (i : ℕ))
+
+lemma tildeMat_momentPts (d k : ℕ) :
+    tildeMat (momentPts d k) = (vandermonde fun j : Fin (d + 1) => ((j : ℕ) : ℤ) + k)ᵀ := by
+  ext r j
+  rw [tildeMat_apply]
+  refine Fin.cases ?_ (fun r' => ?_) r
+  · simp [tilde, vandermonde]
+  · simp [tilde, vandermonde, momentPts, momentCurve, add_comm]
+
+/-- (6.4), (6.6): `v_0 + ⋯ + v_d = det(ñ_0, …, ñ_d) = d! (d-1)! ⋯ 1!` (Vandermonde). -/
+theorem det_tildeMat_momentPts (d k : ℕ) :
+    (tildeMat (momentPts d k)).det = d.superFactorial := by
+  rw [tildeMat_momentPts, det_transpose,
+    det_vandermonde_add (fun j : Fin (d + 1) => ((j : ℕ) : ℤ)) (k : ℤ),
+    det_vandermonde_id_eq_superFactorial]
+
+/-- `∏_{j ≠ i} (k + j)`, written via `succAbove`. -/
+def momentProd (d k : ℕ) (i : Fin (d + 1)) : ℤ := ∏ j : Fin d, ((k : ℤ) + (i.succAbove j : ℕ))
+
+lemma vvec_momentPts (d k : ℕ) (i : Fin (d + 1)) :
+    vvec (momentPts d k) i = (-1) ^ (i : ℕ) * momentProd d k i *
+      (vandermonde fun j : Fin d => ((i.succAbove j : ℕ) : ℤ)).det := by
+  rw [vvec, mul_assoc]
+  congr 1
+  have : (nmat (momentPts d k)).submatrix id i.succAbove =
+      Matrix.of fun r j => ((k : ℤ) + (i.succAbove j : ℕ)) *
+        (vandermonde fun j : Fin d => ((i.succAbove j : ℕ) : ℤ) + k)ᵀ r j := by
+    ext r j
+    simp [nmat, momentPts, momentCurve, vandermonde, pow_succ, add_comm, mul_comm]
+  rw [this, det_mul_row, det_transpose, det_vandermonde_add, momentProd]
+
+/-- `∏_{j ≠ i} (k + j) = k(k+1)⋯(k+i-1) · (k+i+1)⋯(k+d)`. -/
+lemma momentProd_eq (d k : ℕ) (i : Fin (d + 1)) :
+    momentProd d k i = ((k.ascFactorial i * (k + i + 1).ascFactorial (d - i) : ℕ) : ℤ) := by
+  have hi : (i : ℕ) ≤ d := Nat.lt_succ_iff.mp i.2
+  rw [momentProd]
+  have := Fin.prod_univ_eq_prod_range
+    (fun j => ((k : ℤ) + (if j < (i : ℕ) then j else j + 1 : ℕ))) d
+  rw [show (∏ j : Fin d, ((k : ℤ) + (i.succAbove j : ℕ))) =
+      ∏ j : Fin d, ((k : ℤ) + (if (j : ℕ) < (i : ℕ) then (j : ℕ) else (j : ℕ) + 1 : ℕ)) from
+    prod_congr rfl fun j _ => by
+      rw [Fin.succAbove]
+      split_ifs with h1 h2 h2 <;> simp_all [Fin.lt_def]]
+  rw [this, ← prod_range_mul_prod_Ico _ hi]
+  have e1 : ∏ j ∈ range (i : ℕ), ((k : ℤ) + ((if j < (i : ℕ) then j else j + 1 : ℕ) : ℤ)) =
+      ∏ j ∈ range (i : ℕ), ((k : ℤ) + (j : ℕ)) :=
+    prod_congr rfl fun j hj => by rw [ite_eq_left (mem_range.mp hj)]
+  have e2 : ∏ j ∈ Ico (i : ℕ) d, ((k : ℤ) + ((if j < (i : ℕ) then j else j + 1 : ℕ) : ℤ)) =
+      ∏ j ∈ range (d - i), ((k : ℤ) + ((i : ℕ) + j + 1 : ℕ)) := by
+    rw [prod_Ico_eq_prod_range]
+    refine prod_congr rfl fun j _ => ?_
+    rw [ite_eq_right (by omega)]
+  rw [e1, e2, Nat.ascFactorial_eq_prod_range, Nat.ascFactorial_eq_prod_range]
+  push_cast
+  congr 1
+  refine prod_congr rfl fun j _ => ?_
+  ring
+
+/-- `B_i = binom(k+i-1, i) binom(k+d, d-i)`. -/
+def momentB (d k : ℕ) (i : Fin (d + 1)) : ℕ := (k + i - 1).choose i * (k + d).choose (d - i)
+
+lemma momentProd_eq_mul (d k : ℕ) (i : Fin (d + 1)) :
+    momentProd d k i = (((i : ℕ).factorial * (d - i).factorial * momentB d k i : ℕ) : ℤ) := by
+  have hi : (i : ℕ) ≤ d := Nat.lt_succ_iff.mp i.2
+  rw [momentProd_eq, Nat.ascFactorial_eq_factorial_mul_choose',
+    Nat.ascFactorial_eq_factorial_mul_choose', momentB,
+    show k + i + 1 + (d - i) - 1 = k + d by omega]
+  push_cast
+  ring
+
+/-- (6.5): `v_i = (-1)^i binom(k+i-1, i) binom(k+d, d-i) d!(d-1)!⋯1!`. -/
+theorem vvec_momentPts_eq (d k : ℕ) (i : Fin (d + 1)) :
+    vvec (momentPts d k) i = (-1) ^ (i : ℕ) * (momentB d k i : ℤ) * d.superFactorial := by
+  rw [vvec_momentPts, momentProd_eq_mul, ← det_vandermonde_succAbove d i]
+  push_cast
+  ring
+
+lemma sf_pos (n : ℕ) : 0 < n.superFactorial := by
+  induction n with
+  | zero => simp [Nat.superFactorial]
+  | succ n ih => simp only [Nat.superFactorial]; exact Nat.mul_pos (Nat.factorial_pos _) ih
+
+/-- The vector `c = v / (d!(d-1)!⋯1!)` of Lemma 6.1: `c_i = (-1)^i B_i`. -/
+def momentC (d k : ℕ) (i : Fin (d + 1)) : ℤ := (-1) ^ (i : ℕ) * (momentB d k i : ℤ)
+
+lemma sum_momentC (d k : ℕ) : ∑ i, momentC d k i = 1 := by
+  have h := sum_vvec (momentPts d k)
+  rw [det_tildeMat_momentPts] at h
+  simp_rw [vvec_momentPts_eq] at h
+  have hsf : (d.superFactorial : ℤ) ≠ 0 := by exact_mod_cast (sf_pos d).ne'
+  rw [← sum_mul] at h
+  have := mul_right_cancel₀ hsf (h.trans (one_mul _).symm)
+  simpa [momentC] using this
+
+/-- The primitive vector `c` constructed in §4 for the moment curve is `momentC`, and
+`D = d!(d-1)!⋯1!`. -/
+lemma cvec_momentPts (d k : ℕ) : cvec (momentPts d k) = momentC d k := by
+  set n := momentPts d k
+  have hv : vvec n = (d.superFactorial : ℤ) • momentC d k := by
+    funext i; rw [vvec_momentPts_eq]; simp [momentC]; ring
+  have hgc : univ.gcd (momentC d k) = 1 := by
+    have h1 : univ.gcd (momentC d k) ∣ ∑ i, momentC d k i :=
+      Finset.dvd_sum fun i _ => Finset.gcd_dvd (mem_univ i)
+    rw [sum_momentC] at h1
+    have h2 := Finset.normalize_gcd (s := univ) (f := momentC d k)
+    rcases Int.isUnit_iff.mp (isUnit_of_dvd_one h1) with h | h
+    · exact h
+    · exfalso
+      have : (0 : ℤ) ≤ univ.gcd (momentC d k) := by
+        rw [← h2, ← Int.abs_eq_normalize]; exact abs_nonneg _
+      omega
+  have hD : Dgcd n = d.superFactorial := by
+    rw [Dgcd, hv]
+    have e : ((d.superFactorial : ℤ) • momentC d k) =
+        fun i => (d.superFactorial : ℤ) * momentC d k i := rfl
+    rw [e, Finset.gcd_mul_left, hgc, mul_one, Int.normalize_of_nonneg (by positivity)]
+  funext i
+  have h := vvec_eq n i
+  rw [hD, hv, Pi.smul_apply, smul_eq_mul] at h
+  have hsf : (d.superFactorial : ℤ) ≠ 0 := by exact_mod_cast (sf_pos d).ne'
+  exact (mul_left_cancel₀ hsf h).symm
+
+/-- **Lemma 6.1** (`201212claim3_1`). Fix `k ≥ 1` and let `v` be built from
+`n_i = γ(k+i)`. Then `c = v / (d!(d-1)!⋯1!)` lies in `ℤ^{d+1}`, `c_0 + ⋯ + c_d = 1`
+(so `|c| = |c_0| + ⋯ + |c_d|` is odd), and `|c_i| ≥ k^d / (d!)^2` for every `i`. -/
+theorem lemma_6_1 (d k : ℕ) (hk : 1 ≤ k) :
+    (∀ i, vvec (momentPts d k) i = d.superFactorial * momentC d k i) ∧
+      ∑ i, momentC d k i = 1 ∧ Odd (∑ i, |momentC d k i|) ∧
+      ∀ i, (k : ℝ) ^ d / ((d.factorial : ℝ) ^ 2) ≤ |(momentC d k i : ℝ)| := by
+  have _ := hk
+  refine ⟨fun i => by rw [vvec_momentPts_eq, momentC]; ring, sum_momentC d k, ?_, fun i => ?_⟩
+  · -- `|c_i| ≡ c_i (mod 2)`
+    have h : Even (∑ i, |momentC d k i| - ∑ i, momentC d k i) := by
+      rw [← sum_sub_distrib]
+      refine Finset.even_sum _ fun i _ => ?_
+      rcases abs_choice (momentC d k i) with h | h <;> rw [h]
+      · simp
+      · exact ⟨-momentC d k i, by ring⟩
+    have := sum_momentC d k
+    rw [this] at h
+    obtain ⟨r, hr⟩ := h
+    exact ⟨r, by omega⟩
+  · have hi : (i : ℕ) ≤ d := Nat.lt_succ_iff.mp i.2
+    have habs : |(momentC d k i : ℝ)| = (momentB d k i : ℝ) := by
+      rw [momentC]; push_cast; rw [abs_mul, abs_pow, abs_neg, abs_one, one_pow, one_mul]
+      exact abs_of_nonneg (Nat.cast_nonneg _)
+    rw [habs]
+    -- `i! (d-i)! B_i = ∏_{j ≠ i} (k + j) ≥ k^d`
+    have hP : ((k : ℤ) ^ d) ≤ momentProd d k i := by
+      rw [momentProd]
+      calc (k : ℤ) ^ d = ∏ _j : Fin d, (k : ℤ) := by simp
+        _ ≤ _ := prod_le_prod₀ (fun _ _ => by positivity) fun j _ => by
+            have : (0 : ℤ) ≤ ((i.succAbove j : ℕ) : ℤ) := Nat.cast_nonneg _
+            linarith
+    rw [momentProd_eq_mul] at hP
+    have hP' : (k : ℝ) ^ d ≤ ((i : ℕ).factorial : ℝ) * ((d - i).factorial : ℝ) * momentB d k i := by
+      exact_mod_cast hP
+    have hf1 : ((i : ℕ).factorial : ℝ) ≤ d.factorial := by
+      exact_mod_cast Nat.factorial_le hi
+    have hf2 : ((d - i).factorial : ℝ) ≤ d.factorial := by
+      exact_mod_cast Nat.factorial_le (Nat.sub_le d i)
+    have hdf : (0 : ℝ) < d.factorial := by exact_mod_cast Nat.factorial_pos d
+    rw [div_le_iff₀ (by positivity)]
+    have hB : (0 : ℝ) ≤ momentB d k i := Nat.cast_nonneg _
+    calc (k : ℝ) ^ d ≤ ((i : ℕ).factorial : ℝ) * ((d - i).factorial : ℝ) * momentB d k i := hP'
+      _ ≤ (d.factorial : ℝ) * d.factorial * momentB d k i := by
+          gcongr
+      _ = _ := by ring
+
+end Moment
+
+end Auto
+
+namespace Auto
+
+/-! ## Theorem 1.3 -/
+
+section Thm13
+
+/-- **Theorem 1.3** (`thm_moment_curve`). Fix `d ≥ 1` and let `γ(t) = (t, t², …, t^d)`. For
+any `p > 0` with `p ∉ 2ℕ` there exist `k ∈ ℕ` (indeed `k ≥ 1`) and `a_0, …, a_d ∈ ℝ` such that
+`‖1 + ∑_{i=0}^d |a_i| e(γ(k+i)·x)‖_{L^p([0,1]^d)} < ‖1 + ∑_{i=0}^d a_i e(γ(k+i)·x)‖_{L^p([0,1]^d)}`. -/
+theorem thm_1_3 {d : ℕ} (hd : 1 ≤ d) {p : ℝ} (hp : 0 < p) (hp2 : ∀ m : ℕ, p ≠ 2 * m) :
+    ∃ k : ℕ, 1 ≤ k ∧ ∃ a : Fin (d + 1) → ℝ,
+      eLpNorm (fun x => 1 + ∑ i, ((|a i| : ℝ) : ℂ) *
+          e (dot (momentCurve d ((k : ℤ) + (i : ℕ))) x)) (ENNReal.ofReal p) (cube d) <
+        eLpNorm (fun x => 1 + ∑ i, (a i : ℂ) *
+          e (dot (momentCurve d ((k : ℤ) + (i : ℕ))) x)) (ENNReal.ofReal p) (cube d) := by
+  set s := p / 2 with hs_def
+  have hs : 0 < s := by positivity
+  have hsZ : ∀ m : ℕ, s ≠ m := fun m h => hp2 m (by rw [hs_def] at h; linarith)
+  -- choose `k` with `k^d / (d!)^2 > p/2`
+  obtain ⟨k, hk1, hkbig⟩ : ∃ k : ℕ, 1 ≤ k ∧ s < (k : ℝ) ^ d / (d.factorial : ℝ) ^ 2 := by
+    set F := (d.factorial : ℝ) ^ 2
+    have hF : 0 < F := by positivity
+    refine ⟨⌈s * F⌉₊ + 1, by omega, ?_⟩
+    rw [lt_div_iff₀ hF]
+    have h1 : s * F < ((⌈s * F⌉₊ + 1 : ℕ) : ℝ) := by
+      push_cast; linarith [Nat.le_ceil (s * F)]
+    have h2 : ((⌈s * F⌉₊ + 1 : ℕ) : ℝ) ≤ ((⌈s * F⌉₊ + 1 : ℕ) : ℝ) ^ d :=
+      le_self_pow₀ (by norm_cast; omega) (by omega)
+    linarith
+  set n := momentPts d k
+  have hΔ : (tildeMat n).det ≠ 0 := by
+    rw [det_tildeMat_momentPts]; exact_mod_cast (sf_pos d).ne'
+  obtain ⟨-, -, hodd, hlow⟩ := lemma_6_1 d k hk1
+  have hc : cvec n = momentC d k := cvec_momentPts d k
+  have hbig : ∀ i, s < |(momentC d k i : ℝ)| := fun i => lt_of_lt_of_le hkbig (hlow i)
+  -- `c_0 > 0`, so `|c_+| ≥ |c_0| > p/2`
+  have hP : s < ∑ i, cplus n i := by
+    have h0 : (cplus n 0 : ℝ) = |(momentC d k 0 : ℝ)| := by
+      simp only [cplus, hc, momentC, Fin.val_zero, pow_zero, one_mul]
+      simp
+    have : (cplus n 0 : ℝ) ≤ ∑ i, (cplus n i : ℝ) :=
+      single_le_sum (fun i _ => Nat.cast_nonneg _) (mem_univ _)
+    push_cast
+    linarith [hbig 0]
+  -- `c_1 < 0`, so `|c_-| ≥ |c_1| > p/2`
+  have hQ : s < ∑ i, cminus n i := by
+    set i₁ : Fin (d + 1) := ⟨1, by have := hd; omega⟩
+    have h1 : (cminus n i₁ : ℝ) = |(momentC d k i₁ : ℝ)| := by
+      simp only [cminus, hc, momentC, i₁, pow_one, neg_one_mul, neg_neg]
+      simp
+    have : (cminus n i₁ : ℝ) ≤ ∑ i, (cminus n i : ℝ) :=
+      single_le_sum (fun i _ => Nat.cast_nonneg _) (mem_univ _)
+    push_cast
+    linarith [hbig i₁]
+  -- `|c_+| + |c_-| = |c|` is odd
+  have hPQodd : Odd (∑ i, cplus n i + ∑ i, cminus n i) := by
+    rw [← sum_cabs]
+    have : ((∑ i, cabs n i : ℕ) : ℤ) = ∑ i, |momentC d k i| := by
+      push_cast
+      exact sum_congr rfl fun i _ => by rw [cabs_apply, hc]
+    rw [← Int.odd_coe_nat, this]
+    exact hodd
+  have hneg := gbinom_crit_ii hs hsZ hP hQ hPQodd
+  obtain ⟨α, hα⟩ := exists_violation n hΔ (S := max 1 s) (le_max_left _ _)
+  have hJ := hα p hp (le_max_right _ _) hneg
+  refine ⟨k, hk1, α, ?_⟩
+  have e1 := eLpNorm_eq_J hp n α
+  have e2 := eLpNorm_eq_J hp n (absv α)
+  change eLpNorm (fun x => 1 + trig n (absv α) x) (ENNReal.ofReal p) (cube d) <
+    eLpNorm (fun x => 1 + trig n α x) (ENNReal.ofReal p) (cube d)
+  rw [e1, e2]
+  refine (ENNReal.ofReal_lt_ofReal_iff ?_).mpr ?_
+  · exact Real.rpow_pos_of_pos (lt_of_le_of_lt (J_nonneg _ _ _) hJ) _
+  · exact Real.rpow_lt_rpow (J_nonneg _ _ _) hJ (by positivity)
+
+end Thm13
 
 end Auto
